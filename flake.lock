@@ -1,5 +1,25 @@
 {
   "nodes": {
+    "foundryvtt": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796133861,
+        "narHash": "sha256-/uA4L0U03sQkWtnmKgBGnmXWO8NCYjbMsYbglzdSztU=",
+        "owner": "nix-foundryvtt",
+        "repo": "nix-foundryvtt",
+        "rev": "5abd0cfa0cdc93e69367ba6184f934bc1e42034b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-foundryvtt",
+        "repo": "nix-foundryvtt",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1792615934,
@@ -34,6 +54,7 @@
     },
     "root": {
       "inputs": {
+        "foundryvtt": "foundryvtt",
         "nixpkgs": "nixpkgs",
         "nixpkgs-unstable": "nixpkgs-unstable",
         "sops-nix": "sops-nix"

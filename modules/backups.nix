@@ -20,6 +20,7 @@ let
     "radarr"
     "beszel"
     "ntfy"
+    "foundryvtt"
   ];
 
   mkServiceBackup =
@@ -324,6 +325,15 @@ let
       ];
       service = "ntfy-sh.service";
     };
+
+    foundryvtt = mkServiceBackup {
+      name = "foundryvtt";
+      schedule = "*-*-* 05:15:00";
+      paths = [
+        config.services.foundryvtt.dataDir
+      ];
+      service = "foundryvtt.service";
+    };
   };
 
   mountPaths = {
@@ -358,6 +368,10 @@ let
 
     ntfy = [
       "/var/lib/private/ntfy-sh"
+    ];
+
+    foundryvtt = [
+      config.services.foundryvtt.dataDir
     ];
 
     maintenance = [ ];

@@ -10,9 +10,14 @@
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    foundryvtt = {
+      url = "github:nix-foundryvtt/nix-foundryvtt";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
-outputs = { self, nixpkgs, nixpkgs-unstable, sops-nix, ... }:
+outputs = { self, nixpkgs, nixpkgs-unstable, sops-nix, foundryvtt, ... }:
   let
     system = "x86_64-linux";
     lib = nixpkgs.lib;
@@ -34,7 +39,7 @@ outputs = { self, nixpkgs, nixpkgs-unstable, sops-nix, ... }:
       inherit system;
 
       specialArgs = {
-        inherit unstable;
+        inherit unstable foundryvtt;
       };
 
       modules = [
