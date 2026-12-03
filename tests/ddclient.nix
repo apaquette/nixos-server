@@ -27,6 +27,7 @@ with helpers;
     "Namecheap DDNS host labels"
     [
       "cloud"
+      "foundry"
       "immich"
       "jellyfin"
       "mc"

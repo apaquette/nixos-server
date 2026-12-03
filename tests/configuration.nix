@@ -15,6 +15,7 @@ let
     { name = "jellyfin"; result = import ./jellyfin.nix { inherit config pkgs helpers; }; }
     { name = "media-services"; result = import ./media-services.nix { inherit config helpers; }; }
     { name = "seerr"; result = import ./seerr.nix { inherit config pkgs helpers; }; }
+    { name = "foundryvtt"; result = import ./foundryvtt.nix { inherit config lib helpers; }; }
     { name = "minecraft"; result = import ./minecraft.nix { inherit config pkgs helpers; }; }
     { name = "sops"; result = import ./sops.nix { inherit config helpers; }; }
     { name = "ddclient"; result = import ./ddclient.nix { inherit config helpers; }; }

@@ -19,6 +19,7 @@ let
     "radarr"
     "beszel"
     "ntfy"
+    "foundryvtt"
   ];
 
   allBackups = serviceBackups ++ [
@@ -175,6 +176,10 @@ let
     (assertBackupPathMount
       "ntfy"
       "/var/lib/private/ntfy-sh")
+
+    (assertBackupPathMount
+      "foundryvtt"
+      config.services.foundryvtt.dataDir)
   ];
 
   resticCheckService =
@@ -655,6 +660,33 @@ lib.flatten [
   }
 
   # --------------------------------------------------------------------------
+  # Foundry VTT
+  # --------------------------------------------------------------------------
+
+  (helpers.assertContains
+    "Foundry VTT backup data directory"
+    config.services.foundryvtt.dataDir
+    (backup "foundryvtt").paths)
+
+  {
+    assertion =
+      lib.strings.hasInfix
+        "foundryvtt.service"
+        (backup "foundryvtt").backupPrepareCommand;
+    message =
+      "Foundry VTT backup must stop foundryvtt before the snapshot.";
+  }
+
+  {
+    assertion =
+      lib.strings.hasInfix
+        "foundryvtt.service"
+        (backup "foundryvtt").backupCleanupCommand;
+    message =
+      "Foundry VTT backup must restart foundryvtt after the snapshot.";
+  }
+
+  # --------------------------------------------------------------------------
   # Retention / repository maintenance
   # --------------------------------------------------------------------------
 
@@ -764,6 +796,13 @@ lib.flatten [
       (backup "ntfy").timerConfig.OnCalendar == "*-*-* 05:00:00";
     message =
       "ntfy backup must run at 05:00.";
+  }
+
+  {
+    assertion =
+      (backup "foundryvtt").timerConfig.OnCalendar == "*-*-* 05:15:00";
+    message =
+      "Foundry VTT backup must run at 05:15.";
   }
 
   {
