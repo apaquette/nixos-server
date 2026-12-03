@@ -151,11 +151,22 @@ let
     })
   ];
 
+  gamingServices = lib.concatLists [
+    (lib.optional config.services.foundryvtt.enable {
+      "Foundry VTT" = {
+        icon = "mdi-dice-multiple";
+        href = serviceUrl "foundryvtt";
+        description = "Virtual tabletop";
+      };
+    })
+  ];
+
   dashboardGroups = lib.concatLists [
     (lib.optional (mediaServices != [ ]) { Media = mediaServices; })
     (lib.optional (cloudServices != [ ]) { Cloud = cloudServices; })
     (lib.optional (infrastructureServices != [ ]) { Infrastructure = infrastructureServices; })
     (lib.optional (developmentServices != [ ]) { Development = developmentServices; })
+    (lib.optional (gamingServices != [ ]) { Games = gamingServices;})
   ];
 in
 {
@@ -200,6 +211,12 @@ in
         }
         {
           Development = {
+            style = "row";
+            columns = 1;
+          };
+        }
+        {
+          Games = {
             style = "row";
             columns = 1;
           };
