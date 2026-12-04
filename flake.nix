@@ -49,18 +49,11 @@
       };
 
       # Foundry's installer is proprietary and must be added to the Nix store
-      # manually by a licensed user. Use a harmless package substitute when
-      # building the host in CI so the rest of the system remains build-tested.
+      # manually by a licensed user. Use a harmless package substitute in CI
+      # so the rest of the homelab system remains build-tested.
       homelabCiConfiguration = nixosConfiguration.extendModules {
         modules = [
-          ({ lib, pkgs, ... }: {
-            services.foundryvtt.package = lib.mkForce (
-              pkgs.writeShellScriptBin "foundryvtt" ''
-                echo "Foundry VTT is intentionally unavailable in CI." >&2
-                exit 1
-              ''
-            );
-          })
+          ./tests/foundryvtt-ci.nix
         ];
       };
 
@@ -98,5 +91,6 @@
 
         homelab-system = homelabCiConfiguration.config.system.build.toplevel;
       };
-    }
+    };
+  }
 }
