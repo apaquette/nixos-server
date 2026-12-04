@@ -53,7 +53,7 @@ jobs:
           .#checks.x86_64-linux.multi-host
 
   homelab-build:
-    name: Build homelab system
+    name: Build homelab system (CI package substitute)
     needs: flake
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -65,10 +65,10 @@ jobs:
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@v20
 
-      - name: Build production configuration
+      - name: Build homelab system
         run: >
           nix build --no-link --print-build-logs
-          .#nixosConfigurations.homelab.config.system.build.toplevel
+          .#checks.x86_64-linux.homelab-system
 
   synthetic-build:
     name: Build synthetic system
