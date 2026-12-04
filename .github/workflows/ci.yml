@@ -53,7 +53,7 @@ jobs:
           .#checks.x86_64-linux.multi-host
 
   homelab-build:
-    name: Build homelab system (CI package substitute)
+    name: Build homelab system
     needs: flake
     runs-on: ubuntu-latest
     timeout-minutes: 45
