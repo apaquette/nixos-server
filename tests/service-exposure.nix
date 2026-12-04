@@ -42,6 +42,21 @@ with helpers;
     config.server.services.jellyfin.httpUpstream)
 
   (assertEqual
+    "Foundry VTT exposure policy"
+    "public"
+    config.server.services.foundryvtt.exposure)
+
+  (assertEqual
+    "Foundry VTT public hostname"
+    "foundry.alexpaquette.dev"
+    config.server.services.foundryvtt.hostname)
+
+  (assertEqual
+    "Foundry VTT HTTP upstream"
+    "127.0.0.1:30000"
+    config.server.services.foundryvtt.httpUpstream)
+
+  (assertEqual
     "Minecraft exposure policy"
     "public"
     config.server.services.minecraft.exposure)
@@ -157,13 +172,20 @@ with helpers;
       config.networking.firewall.interfaces.lan0.allowedTCPPorts))
 
   (assertEqual
+    "Foundry VTT backend port is not opened for direct ingress"
+    false
+    (builtins.elem
+      30000
+      config.networking.firewall.interfaces.lan0.allowedTCPPorts))
+
+  (assertEqual
     "Namecheap records derive from public service hostnames"
-    [ "cloud" "immich" "jellyfin" "mc" "ntfy" "seerr" ]
+    [ "cloud" "foundry" "immich" "jellyfin" "mc" "ntfy" "seerr" ]
     config.services.ddclient.domains)
 
   (assertEqual
     "local DNS records derive from enabled HTTP and direct services"
-    15
+    16
     (builtins.length config.services.dnsmasq.settings.address))
 
   (assertContains

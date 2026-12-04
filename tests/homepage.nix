@@ -80,7 +80,7 @@ with helpers;
 
   (assertEqual
     "Homepage service groups"
-    4
+    5
     (builtins.length config.services.homepage-dashboard.services))
 
   (assertEqual

@@ -17,6 +17,11 @@
     config.server.storage.volumes.${config.server.storage.roles.applicationData}.mountPoint
     config.systemd.services.qbittorrent.unitConfig.RequiresMountsFor)
 
+  (helpers.assertContains
+    "Foundry VTT requires myraid"
+    config.server.storage.volumes.${config.server.storage.roles.applicationData}.mountPoint
+    config.systemd.services.foundryvtt.unitConfig.RequiresMountsFor)
+
   # Backup failure notification handlers
   (builtins.all
     (name:
@@ -32,5 +37,6 @@
       "radarr"
       "beszel"
       "ntfy"
+      "foundryvtt"
     ])
 ]

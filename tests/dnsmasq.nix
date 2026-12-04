@@ -57,6 +57,7 @@ with helpers;
       "/beszel.alexpaquette.dev/${config.server.network.lanAddress}"
       "/cloud.alexpaquette.dev/${config.server.network.lanAddress}"
       "/cockpit.alexpaquette.dev/${config.server.network.lanAddress}"
+      "/foundry.alexpaquette.dev/${config.server.network.lanAddress}"
       "/homepage.alexpaquette.dev/${config.server.network.lanAddress}"
       "/immich.alexpaquette.dev/${config.server.network.lanAddress}"
       "/jellyfin.alexpaquette.dev/${config.server.network.lanAddress}"

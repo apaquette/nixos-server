@@ -10,7 +10,7 @@ with helpers;
 
   (assertEqual
     "Caddy virtual host count"
-    14
+    15
     (builtins.length (builtins.attrNames config.services.caddy.virtualHosts)))
 
   (assertEqual
@@ -37,6 +37,11 @@ with helpers;
     "Caddy ntfy upstream"
     "reverse_proxy 127.0.0.1:8093\n"
     config.services.caddy.virtualHosts."ntfy.alexpaquette.dev".extraConfig)
+
+  (assertEqual
+    "Caddy Foundry VTT upstream"
+    "reverse_proxy 127.0.0.1:30000\n"
+    config.services.caddy.virtualHosts."foundry.alexpaquette.dev".extraConfig)
 
   (assertEqual
     "Caddy Radarr configuration"

@@ -64,5 +64,10 @@
     };
     beszelAgent.exposure = "lan";
     postgresql.exposure = "loopback";
+
+    foundryvtt = {
+      hostname = "foundry.alexpaquette.dev";
+      exposure = "public";
+    };
   };
 }
