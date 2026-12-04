@@ -92,5 +92,4 @@
         homelab-system = homelabCiConfiguration.config.system.build.toplevel;
       };
     };
-  }
 }
