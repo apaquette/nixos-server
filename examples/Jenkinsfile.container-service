@@ -18,7 +18,7 @@ pipeline {
         REGISTRY = 'ghcr.io'
         IMAGE_REPOSITORY = 'ghcr.io/apaquette/example-api'
         CONTAINER_PORT = '8080'
-        HOST_PORT = '20001'
+        HOST_PORT = '20002'
         HEALTH_PATH = '/health'
         PERSISTENT_DATA = 'false'
         USE_SECRETS_FILE = 'false'
