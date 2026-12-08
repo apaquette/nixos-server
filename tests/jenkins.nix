@@ -37,7 +37,11 @@ in
         && builtins.elem pkgs.curl config.services.jenkins.packages
         && builtins.elem pkgs.gnutar config.services.jenkins.packages
         && builtins.elem pkgs.gzip config.services.jenkins.packages
-        && builtins.elem pkgs.coreutils config.services.jenkins.packages;
+        && builtins.elem pkgs.coreutils config.services.jenkins.packages
+        && builtins.elem pkgs.python3 config.services.jenkins.packages
+        && builtins.elem config.virtualisation.podman.package config.services.jenkins.packages
+        && builtins.elem pkgs.fuse-overlayfs config.services.jenkins.packages
+        && builtins.elem pkgs.slirp4netns config.services.jenkins.packages;
       message = "Jenkins must have the Git and Node.js build toolchain";
     }
 
@@ -49,6 +53,33 @@ in
     {
       assertion = jenkins.serviceConfig.Group == "jenkins";
       message = "Native Jenkins service must run with the jenkins group";
+    }
+
+    {
+      assertion =
+        config.users.users.jenkins.subUidRanges
+        == [ { startUid = 100000; count = 65536; } ]
+        && config.users.users.jenkins.subGidRanges
+        == [ { startGid = 100000; count = 65536; } ]
+        && config.users.users.jenkins.linger;
+      message = "Jenkins must have subordinate UID/GID ranges and lingering enabled for rootless Podman";
+    }
+
+    {
+      assertion =
+        jenkins.environment.XDG_RUNTIME_DIR
+        == "/run/user/${toString config.ids.uids.jenkins}";
+      message = "Jenkins must have a runtime directory for rootless Podman";
+    }
+
+    {
+      assertion =
+        jenkins.serviceConfig.PrivateUsers == false
+        && jenkins.serviceConfig.RestrictNamespaces == false
+        && jenkins.serviceConfig.NoNewPrivileges == false
+        && jenkins.serviceConfig.ProtectControlGroups == false
+        && jenkins.serviceConfig.Delegate == true;
+      message = "Jenkins must allow isolated rootless Podman user namespaces and delegated cgroups";
     }
 
     {
