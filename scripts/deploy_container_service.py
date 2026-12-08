@@ -329,19 +329,19 @@ def _activate(
         data_directory = app_directory / "data"
         _ensure_directory(data_directory, owner_uid, group_gid, 0o750)
     if manifest["secrets_file"]:
-        _validate_secret_file(app_directory)
+        _validate_secret_file(app_directory, owner_uid=owner_uid)
 
     _atomic_write(
         quadlet_root / f"{service_unit_name(app_id)}.container",
         quadlet_config(app_id, manifest),
-        owner_uid=0,
+        owner_uid=owner_uid,
         group_gid=quadlet_gid,
         mode=0o644,
     )
     _atomic_write(
         sites_root / f"{app_id}.caddy",
         caddy_service_config(app_id, manifest),
-        owner_uid=0,
+        owner_uid=owner_uid,
         group_gid=caddy_gid,
         mode=0o640,
     )
