@@ -11,6 +11,7 @@ from deploy_container_service import (
     caddy_service_config,
     current,
     deploy,
+    _prune_releases,
     quadlet_config,
     rollback,
     service_unit_name,
@@ -279,6 +280,24 @@ class ContainerServiceHelperTests(unittest.TestCase):
         self.assertEqual(current("demo", app_root=self.app_root), first)
         self.assertIn(self.digest("a"), (self.quadlets / "application-demo.container").read_text())
         self.assertIn("127.0.0.1:20001", (self.sites / "demo.caddy").read_text())
+
+    def test_retention_keeps_previous_active_release_for_post_deploy_rollback(self) -> None:
+        releases = self.app_root / "demo" / "releases"
+        releases.mkdir(parents=True)
+        previous = "a" * 40
+        current_release = "f" * 40
+        for index in range(6):
+            release = f"{index + 1:x}" * 40
+            path = releases / f"{release}.json"
+            path.write_text("{}", encoding="utf-8")
+            os.utime(path, (index + 1, index + 1))
+
+        _prune_releases(releases, current_release, previous)
+
+        retained = {path.stem for path in releases.glob("*.json")}
+        self.assertIn(current_release, retained)
+        self.assertIn(previous, retained)
+        self.assertEqual(len(retained), 5)
 
     def test_release_identifier_cannot_be_reused_for_different_metadata(self) -> None:
         release = "a" * 40
