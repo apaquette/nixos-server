@@ -89,6 +89,10 @@
           inherit pkgs lib;
         };
 
+        static-site-helper = import ./tests/static-site-helper.nix {
+          inherit pkgs;
+        };
+
         homelab-system = homelabCiConfiguration.config.system.build.toplevel;
       };
     };
