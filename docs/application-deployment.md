@@ -165,9 +165,10 @@ journalctl -u <app-id>.service
 podman images
 sudo -n deploy-container-service current <app-id>
 sudo -n deploy-container-service rollback <app-id> <commit-sha>
+sudo -n deploy-container-service undeploy <app-id>
 ```
 
-A deployment pulls the exact image digest before changing the active service. The helper validates and stores the manifest, writes the Quadlet unit and Caddy snippet, reloads systemd, restarts the application service, and reloads Caddy. If activation fails, it attempts to restore the previous manifest, image, Quadlet definition, service, and route. Rollback also pulls the pinned image for the selected previous release before activation.
+A deployment pulls the exact image digest before changing the active service. The helper validates and stores the manifest, writes the Quadlet unit and Caddy snippet, reloads systemd, restarts the application service, and reloads Caddy. If activation fails, it attempts to restore the previous manifest, image, Quadlet definition, service, and route. Rollback also pulls the pinned image for the selected previous release before activation. The deployment retention policy keeps the current and immediately previous active releases as well as the newest history, so Jenkins can roll back if its external smoke test fails. When a first deployment fails its smoke test, Jenkins calls `undeploy` to remove the service and Caddy route while preserving the release history, persistent data, and separately provisioned secrets.
 
 ## Persistent data and secrets
 
