@@ -125,6 +125,7 @@ class ContainerServiceHelperTests(unittest.TestCase):
         config = quadlet_config("demo", self.manifest(persistent_data=True))
         self.assertIn("Image=ghcr.io/apaquette/demo@sha256:" + self.digest("a"), config)
         self.assertIn("PublishPort=127.0.0.1:20001:8080", config)
+        self.assertIn("ContainerName=application-demo", config)
         self.assertIn("UserNS=auto", config)
         self.assertIn("Pull=never", config)
         self.assertIn("NoNewPrivileges=true", config)
