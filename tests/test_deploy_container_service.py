@@ -120,10 +120,11 @@ class ContainerServiceHelperTests(unittest.TestCase):
         config = quadlet_config("demo", self.manifest(persistent_data=True))
         self.assertIn("Image=ghcr.io/apaquette/demo@sha256:" + self.digest("a"), config)
         self.assertIn("PublishPort=127.0.0.1:20001:8080", config)
+        self.assertIn("UserNS=auto", config)
         self.assertIn("Pull=never", config)
         self.assertIn("NoNewPrivileges=true", config)
         self.assertIn("DropCapability=ALL", config)
-        self.assertIn("/var/lib/container-apps/demo/data:/data", config)
+        self.assertIn("/var/lib/container-apps/demo/data:/data:U", config)
         self.assertIn("MemoryMax=512M", config)
         self.assertIn("CPUQuota=100%", config)
         self.assertIn("Restart=always", config)
@@ -166,20 +167,16 @@ class ContainerServiceHelperTests(unittest.TestCase):
             [["daemon-reload"], ["restart", "demo.service"], ["reload", "caddy"]],
         )
 
-    def test_persistent_data_directory_uses_declared_container_uid_and_gid(self) -> None:
+    def test_persistent_data_directory_is_prepared_for_podman_user_namespace(self) -> None:
         release = "a" * 40
-        manifest = self.manifest(
-            persistent_data=True,
-            data_uid=self.owner_uid,
-            data_gid=self.group_gid,
-        )
+        manifest = self.manifest(persistent_data=True)
         self.stage(release, manifest)
         deploy("demo", release, **self.deploy_kwargs())
 
         data_directory = self.app_root / "demo" / "data"
         self.assertTrue(data_directory.is_dir())
-        self.assertEqual(data_directory.stat().st_uid, self.owner_uid)
-        self.assertEqual(data_directory.stat().st_gid, self.group_gid)
+        self.assertEqual(data_directory.stat().st_uid, 0)
+        self.assertEqual(data_directory.stat().st_gid, 0)
         self.assertEqual(data_directory.stat().st_mode & 0o777, 0o750)
 
     def test_manifest_symlinks_are_rejected(self) -> None:
