@@ -69,18 +69,18 @@ An image should:
 
 ### Static frontend images
 
-A static frontend uses a multi-stage Containerfile. The build stage installs the project's dependencies and generates the production assets. The final stage copies only those assets into a small HTTP server image.
+A static frontend uses a multi-stage Dockerfile. The build stage installs the project's dependencies and generates the production assets. The final stage copies only those assets into a small HTTP server image.
 
 The React Project Manager example uses Caddy in the final stage. It serves `/srv` on port `8080`, enables compression, and falls back to `index.html` for client-side routes. The outer host Caddy then reverse-proxies to that container in exactly the same way it proxies an API service.
 
 Example files:
 
-- [React multi-stage Containerfile](../examples/Containerfile.react-project-management)
+- [React multi-stage Dockerfile](../examples/Dockerfile.react-project-management)
 - [Caddy SPA configuration](../examples/Caddyfile.react-spa)
 - [Container build context exclusions](../examples/dockerignore.react-project-management)
 - [Jenkins pipeline](../examples/Jenkinsfile.react-project-management)
 
-Copy these example files into the React application repository as `Containerfile`, `Caddyfile`, `.dockerignore`, and `Jenkinsfile`, respectively. Update the registry repository and host-port values in the Jenkinsfile before enabling deployment.
+Copy these example files into the React application repository as `Dockerfile`, `Caddyfile`, `.dockerignore`, and `Jenkinsfile`, respectively. Update the registry repository and host-port values in the Jenkinsfile before enabling deployment.
 
 The final runtime image contains Caddy and the generated site only. Node.js is used during the image build and is not part of the production image.
 
@@ -88,7 +88,7 @@ The final runtime image contains Caddy and the generated site only. Node.js is u
 
 Server-side applications use their own runtime as the image entrypoint. A .NET example would publish an ASP.NET Core application into a runtime image; a Python example would package the application and its pinned dependencies; a Node.js server would use a production-only dependency stage.
 
-Jenkins does not need to know which language or framework an image uses. It builds the image from the repository's Containerfile/Dockerfile, pushes it, and deploys the immutable digest.
+Jenkins does not need to know which language or framework an image uses. It builds the image from the repository's Dockerfile/Dockerfile, pushes it, and deploys the immutable digest.
 
 A generic pipeline example is provided in [Jenkinsfile.container-service](../examples/Jenkinsfile.container-service).
 
