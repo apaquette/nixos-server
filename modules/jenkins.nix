@@ -1,4 +1,4 @@
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 
 {
   services.jenkins = {
@@ -10,7 +10,7 @@
     port = 8082;
 
     plugins = null;
-    packages = [ ];
+    packages = [ pkgs.git pkgs.nodejs_22 ];
   };
 
   server.services.jenkins.httpUpstream = lib.mkDefault

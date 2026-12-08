@@ -45,6 +45,7 @@
     ../../modules/beszel.nix
     ../../modules/immich.nix
     ../../modules/jenkins.nix
+    ../../modules/static-sites.nix
     ../../modules/nextcloud.nix
     ../../modules/foundryvtt.nix
   ];
