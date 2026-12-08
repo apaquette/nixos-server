@@ -90,7 +90,7 @@ pipeline {
                         podman build \
                           --pull=always \
                           --format oci \
-                          --file Containerfile \
+                          --file Dockerfile \
                           --tag "$IMAGE_TAG" \
                           .
 
