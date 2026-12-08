@@ -232,7 +232,10 @@ PY
                         sudo -n "$DEPLOY_HELPER" rollback "$APP_ID" "$PREVIOUS_RELEASE"
                     '''
                 } else if (env.DEPLOY_ATTEMPTED == 'true') {
-                    echo 'No previous release exists; inspect the failed first deployment.'
+                    echo 'First deployment failed; removing the newly registered service.'
+                    sh '''
+                        sudo -n "$DEPLOY_HELPER" undeploy "$APP_ID"
+                    '''
                 }
             }
         }
