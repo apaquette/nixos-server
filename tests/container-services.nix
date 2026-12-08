@@ -112,7 +112,7 @@ with helpers;
 
   (helpers.assertPathExists
     "React static container example"
-    ../examples/Containerfile.react-project-management)
+    ../examples/Dockerfile.react-project-management)
 
   (helpers.assertPathExists
     "React static Caddy configuration"
