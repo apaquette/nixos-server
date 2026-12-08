@@ -9,6 +9,11 @@ with helpers;
 
   (assertEqual "Podman runtime is enabled" true config.virtualisation.podman.enable)
 
+  (assertContains
+    "Jenkins can stage application deployment manifests"
+    "jenkins-deploy"
+    config.users.users.jenkins.extraGroups)
+
   (assertEqual
     "Caddy imports container application routes"
     true
