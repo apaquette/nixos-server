@@ -2,14 +2,14 @@
 
 let
   publishStaticSite = pkgs.writeScriptBin "publish-static-site" ''
-    #!\${pkgs.python3}/bin/python3
-    \${builtins.readFile ../scripts/publish_static_site.py}
+    #!${pkgs.python3}/bin/python3
+    ${builtins.readFile ../scripts/publish_static_site.py}
   '';
 in
 {
   server.staticSites = {
     enable = true;
-    domain = lib.mkDefault "apps.\${config.server.network.publicDomain}";
+    domain = lib.mkDefault "apps.${config.server.network.publicDomain}";
     originHostname = lib.mkDefault "apps-origin";
   };
 
@@ -37,7 +37,7 @@ in
       users = [ "jenkins" ];
       commands = [
         {
-          command = "\${publishStaticSite}/bin/publish-static-site";
+          command = "${publishStaticSite}/bin/publish-static-site";
           options = [ "NOPASSWD" ];
         }
       ];
