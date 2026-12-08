@@ -8,16 +8,24 @@ pipeline {
     }
 
     triggers {
-        // The Jenkins controller remains LAN-only; polling avoids a public webhook.
+        // Jenkins remains LAN-only; polling avoids exposing a public webhook.
         pollSCM('H/5 * * * *')
     }
 
     environment {
         APP_ID = 'project-manager'
         APP_HOST = 'project-manager.apps.alexpaquette.dev'
-        APP_ROOT = '/srv/www/apps/project-manager'
-        INCOMING_DIR = '/var/lib/static-site-deploy/incoming'
-        DEPLOY_HELPER = '/run/current-system/sw/bin/publish-static-site'
+        REGISTRY = 'ghcr.io'
+        IMAGE_REPOSITORY = 'ghcr.io/apaquette/project-manager'
+        CONTAINER_PORT = '8080'
+        HOST_PORT = '20001'
+        HEALTH_PATH = '/'
+        PERSISTENT_DATA = 'false'
+        USE_SECRETS_FILE = 'false'
+        MEMORY_MAX = '128M'
+        CPU_QUOTA = '50'
+        INCOMING_DIR = '/var/lib/container-service-deploy/incoming'
+        DEPLOY_HELPER = '/run/current-system/sw/bin/deploy-container-service'
     }
 
     stages {
@@ -29,6 +37,10 @@ pipeline {
                         script: 'git rev-parse HEAD',
                         returnStdout: true
                     ).trim()
+                    if (!(env.RELEASE_COMMIT ==~ /[0-9a-f]{40}/)) {
+                        error('Expected a full Git commit SHA.')
+                    }
+                    env.IMAGE_TAG = "${env.IMAGE_REPOSITORY}:${env.RELEASE_COMMIT}"
                 }
             }
         }
@@ -39,8 +51,9 @@ pipeline {
                     set -eu
                     node --version
                     npm --version
+                    podman --version
+                    python3 --version
                     git --version
-                    tar --version
                     curl --version
                 '''
             }
@@ -58,46 +71,115 @@ pipeline {
             }
         }
 
-        stage('Build') {
+        stage('Build and push OCI image') {
             steps {
-                sh '''
-                    set -eu
-                    npm run build
-                    test -s dist/index.html
-                '''
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'ghcr-publish',
+                        usernameVariable: 'REGISTRY_USERNAME',
+                        passwordVariable: 'REGISTRY_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+                        printf '%s' "$REGISTRY_TOKEN" |
+                          podman login "$REGISTRY" \
+                            --username "$REGISTRY_USERNAME" \
+                            --password-stdin
+
+                        podman build \
+                          --pull=always \
+                          --format oci \
+                          --file Containerfile \
+                          --tag "$IMAGE_TAG" \
+                          .
+
+                        podman push \
+                          --digestfile image.digest \
+                          "$IMAGE_TAG"
+
+                        DIGEST="$(cat image.digest)"
+                        case "$DIGEST" in
+                          sha256:*) ;;
+                          *) echo "Registry did not return a SHA-256 image digest." >&2; exit 1 ;;
+                        esac
+
+                        printf '%s@%s' "$IMAGE_REPOSITORY" "$DIGEST" > image.reference
+                    '''
+                }
+                script {
+                    env.IMMUTABLE_IMAGE = readFile('image.reference').trim()
+                    if (!(env.IMMUTABLE_IMAGE ==~ /.+@sha256:[0-9a-f]{64}/)) {
+                        error('The published image reference is not digest-pinned.')
+                    }
+                }
             }
         }
 
         stage('Capture current release') {
             steps {
                 script {
-                    def target = sh(
-                        script: 'readlink "$APP_ROOT/current" 2>/dev/null || true',
-                        returnStdout: true
-                    ).trim()
-
-                    if (target && !(target ==~ /releases\/[0-9a-f]{7,40}/)) {
-                        error("The active deployment link does not reference a managed release.")
-                    }
-
-                    env.PREVIOUS_RELEASE = target
-                        ? target.substring('releases/'.length())
+                    def result = sh(
+                        script: 'sudo -n "$DEPLOY_HELPER" current "$APP_ID"',
+                        returnStatus: true
+                    )
+                    env.PREVIOUS_RELEASE = result == 0
+                        ? sh(
+                            script: 'sudo -n "$DEPLOY_HELPER" current "$APP_ID"',
+                            returnStdout: true
+                        ).trim()
                         : ''
                     env.DEPLOY_ATTEMPTED = 'false'
                 }
             }
         }
 
-        stage('Package') {
+        stage('Create deployment manifest') {
             steps {
                 sh '''
                     set -eu
-                    archive="${INCOMING_DIR}/${APP_ID}-${RELEASE_COMMIT}.tar.gz"
-                    temporary="${archive}.tmp"
-                    rm -f "${temporary}"
-                    tar -C dist -czf "${temporary}" .
-                    mv -f "${temporary}" "${archive}"
-                    test -s "${archive}"
+                    APP_ID="$APP_ID" \
+                    APP_HOST="$APP_HOST" \
+                    IMAGE="$IMMUTABLE_IMAGE" \
+                    CONTAINER_PORT="$CONTAINER_PORT" \
+                    HOST_PORT="$HOST_PORT" \
+                    HEALTH_PATH="$HEALTH_PATH" \
+                    PERSISTENT_DATA="$PERSISTENT_DATA" \
+                    USE_SECRETS_FILE="$USE_SECRETS_FILE" \
+                    MEMORY_MAX="$MEMORY_MAX" \
+                    CPU_QUOTA="$CPU_QUOTA" \
+                    RELEASE_COMMIT="$RELEASE_COMMIT" \
+                    INCOMING_DIR="$INCOMING_DIR" \
+                    python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+
+def as_bool(value: str) -> bool:
+    if value not in {"true", "false"}:
+        raise ValueError("Boolean pipeline settings must be 'true' or 'false'.")
+    return value == "true"
+
+manifest = {
+    "hostname": os.environ["APP_HOST"],
+    "image": os.environ["IMAGE"],
+    "container_port": int(os.environ["CONTAINER_PORT"]),
+    "host_port": int(os.environ["HOST_PORT"]),
+    "health_path": os.environ["HEALTH_PATH"] or None,
+    "persistent_data": as_bool(os.environ["PERSISTENT_DATA"]),
+    "secrets_file": as_bool(os.environ["USE_SECRETS_FILE"]),
+    "memory_max": os.environ["MEMORY_MAX"],
+    "cpu_quota": int(os.environ["CPU_QUOTA"]),
+}
+
+destination = Path(os.environ["INCOMING_DIR"]) / (
+    f'{os.environ["APP_ID"]}-{os.environ["RELEASE_COMMIT"]}.json'
+)
+temporary = destination.with_suffix(".json.tmp")
+temporary.write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n")
+temporary.replace(destination)
+PY
+                    test -s "${INCOMING_DIR}/${APP_ID}-${RELEASE_COMMIT}.json"
                 '''
             }
         }
@@ -109,7 +191,7 @@ pipeline {
                 }
                 sh '''
                     set -eu
-                    sudo -n "${DEPLOY_HELPER}" deploy "${APP_ID}" "${RELEASE_COMMIT}"
+                    sudo -n "$DEPLOY_HELPER" deploy "$APP_ID" "$RELEASE_COMMIT"
                 '''
             }
         }
@@ -145,24 +227,24 @@ pipeline {
         failure {
             script {
                 if (env.DEPLOY_ATTEMPTED == 'true' && env.PREVIOUS_RELEASE?.trim()) {
-                    echo "Deployment failed; restoring release ${env.PREVIOUS_RELEASE}."
+                    echo "Deployment or smoke test failed; restoring ${env.PREVIOUS_RELEASE}."
                     sh '''
-                        sudo -n "${DEPLOY_HELPER}" rollback "${APP_ID}" "${PREVIOUS_RELEASE}"
+                        sudo -n "$DEPLOY_HELPER" rollback "$APP_ID" "$PREVIOUS_RELEASE"
                     '''
                 } else if (env.DEPLOY_ATTEMPTED == 'true') {
-                    echo 'No previous release was recorded; leaving the first deployment available for investigation.'
+                    echo 'No previous release exists; inspect the failed first deployment.'
                 }
             }
         }
         always {
-            script {
-                if (env.RELEASE_COMMIT?.trim()) {
-                    sh ''' 
-                        rm -f "${INCOMING_DIR}/${APP_ID}-${RELEASE_COMMIT}.tar.gz" \
-                              "${INCOMING_DIR}/${APP_ID}-${RELEASE_COMMIT}.tar.gz.tmp"
-                    '''
-                }
-            }
+            sh '''
+                set +e
+                rm -f "${INCOMING_DIR}/${APP_ID}-${RELEASE_COMMIT}.json" \
+                      "${INCOMING_DIR}/${APP_ID}-${RELEASE_COMMIT}.json.tmp" \
+                      image.digest image.reference
+                podman image rm "$IMAGE_TAG" >/dev/null 2>&1 || true
+                podman logout "$REGISTRY" >/dev/null 2>&1 || true
+            '''
         }
     }
 }
