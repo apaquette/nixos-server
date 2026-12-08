@@ -596,6 +596,11 @@ def rollback(
                         f"{error}; restoring the active application also failed: {rollback_error}"
                     ) from error
                 raise DeploymentError(str(error)) from error
+    finally:
+        try:
+            os.close(lock_fd)
+        except OSError:
+            pass
 
 
 def current(app_id: str, *, app_root: Path = APP_ROOT) -> str | None:
