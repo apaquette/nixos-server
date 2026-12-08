@@ -80,16 +80,16 @@ in
     };
   };
 
-  options.server.staticSites = {
+  options.server.applications = {
     enable = mkOption {
       type = types.bool;
       default = false;
-      description = "Whether this host provides generic static application hosting.";
+      description = "Whether this host provides Jenkins-managed application deployments.";
     };
     domain = mkOption {
       type = types.nullOr types.str;
       default = null;
-      description = "DNS namespace used for Jenkins-managed static applications.";
+      description = "DNS namespace used for Jenkins-managed application hostnames.";
     };
     originHostname = mkOption {
       type = types.str;
