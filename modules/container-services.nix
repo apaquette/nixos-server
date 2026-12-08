@@ -33,20 +33,28 @@ in
   # Jenkins can write only deployment manifests to its staging directory.
   users.users.jenkins.extraGroups = [ "jenkins-deploy" ];
 
-  # User namespaces ensure container UID 0 is never mapped to host UID 0.
-  # This range is separate from Jenkins' rootless build range.
-  users.users.root.subUidRanges = [
-    {
-      startUid = 200000;
-      count = 65536;
-    }
-  ];
-  users.users.root.subGidRanges = [
-    {
-      startGid = 200000;
-      count = 65536;
-    }
-  ];
+  # Rootful Podman --userns=auto allocates unique UID/GID ranges from the
+  # dedicated "containers" subordinate-ID account. Jenkins has a separate
+  # rootless range and must not share this allocation pool.
+  users.groups.containers = { };
+  users.users.containers = {
+    isSystemUser = true;
+    group = "containers";
+    home = "/var/empty";
+    createHome = false;
+    subUidRanges = [
+      {
+        startUid = 200000;
+        count = 1048576;
+      }
+    ];
+    subGidRanges = [
+      {
+        startGid = 200000;
+        count = 1048576;
+      }
+    ];
+  };
 
   systemd.tmpfiles.rules = [
     "d /var/lib/container-apps 0755 root root - -"
