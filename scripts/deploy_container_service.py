@@ -363,7 +363,7 @@ def _restore_previous(
     pull_image: Callable[[str], None],
     run_command: Callable[[list[str]], None],
 ) -> None:
-    quadlet_file = quadlet_root / f"{app_id}.container"
+    quadlet_file = quadlet_root / f"{service_unit_name(app_id)}.container"
     site_file = sites_root / f"{app_id}.caddy"
     if previous is None:
         (app_directory / "current").unlink(missing_ok=True)
@@ -371,7 +371,7 @@ def _restore_previous(
         site_file.unlink(missing_ok=True)
         run_command([SYSTEMCTL, "daemon-reload"])
         try:
-            run_command([SYSTEMCTL, "stop", f"{app_id}.service"])
+            run_command([SYSTEMCTL, "stop", f"{service_unit_name(app_id)}.service"])
         except DeploymentError:
             pass
         run_command([SYSTEMCTL, "reload", "caddy"])
@@ -435,7 +435,7 @@ def deploy(
     manifest = validate_manifest(app_id, _read_json_file(manifest_path), namespace=namespace)
     app_directory = app_root / app_id
     releases_directory = app_directory / "releases"
-    quadlet_file = quadlet_root / f"{app_id}.container"
+    quadlet_file = quadlet_root / f"{service_unit_name(app_id)}.container"
     site_file = sites_root / f"{app_id}.caddy"
 
     _ensure_directory(app_root, owner_uid, group_gid, 0o755)
