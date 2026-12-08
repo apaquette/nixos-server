@@ -93,6 +93,10 @@
           inherit pkgs;
         };
 
+        container-service-helper = import ./tests/container-service-helper.nix {
+          inherit pkgs;
+        };
+
         homelab-system = homelabCiConfiguration.config.system.build.toplevel;
       };
     };
