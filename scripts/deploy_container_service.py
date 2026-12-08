@@ -141,7 +141,7 @@ def quadlet_config(app_id: str, manifest: dict) -> str:
         "",
         "[Container]",
         f"Image={data['image']}",
-        f"ContainerName={app_id}",
+        f"ContainerName={service_unit_name(app_id)}",
         "UserNS=auto",
         f"PublishPort=127.0.0.1:{data['host_port']}:{data['container_port']}",
         "Pull=never",
