@@ -10,7 +10,7 @@
     port = 8082;
 
     plugins = null;
-    packages = [ pkgs.git pkgs.nodejs_22 ];
+    packages = [ pkgs.git pkgs.nodejs_22 pkgs.curl pkgs.gnutar pkgs.gzip pkgs.coreutils ];
   };
 
   server.services.jenkins.httpUpstream = lib.mkDefault

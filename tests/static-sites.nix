@@ -42,6 +42,10 @@ with helpers;
 
   (assertContains "Jenkins has Git available" pkgs.git config.services.jenkins.packages)
   (assertContains "Jenkins has Node.js available" pkgs.nodejs_22 config.services.jenkins.packages)
+  (assertContains "Jenkins has curl available" pkgs.curl config.services.jenkins.packages)
+  (assertContains "Jenkins has GNU tar available" pkgs.gnutar config.services.jenkins.packages)
+  (assertContains "Jenkins has gzip available" pkgs.gzip config.services.jenkins.packages)
+  (assertContains "Jenkins has coreutils available" pkgs.coreutils config.services.jenkins.packages)
 
   (assertEqual "Static application namespace" "apps.alexpaquette.dev" config.server.staticSites.domain)
   (assertEqual "Static application Dynamic DNS origin" "apps-origin" config.server.staticSites.originHostname)

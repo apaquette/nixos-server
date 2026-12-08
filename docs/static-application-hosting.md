@@ -61,7 +61,9 @@ dig +short A project-manager.apps.alexpaquette.dev
 
 ## Jenkins job setup
 
-The repository-owned Jenkinsfile is the pipeline definition. Configure a Pipeline job on the existing LAN-only Jenkins instance:
+The first application's pipeline is provided in [examples/Jenkinsfile.react-project-management](../examples/Jenkinsfile.react-project-management). Copy it to the root of the `apaquette/react-project-management` repository as `Jenkinsfile` when the application-repository PR is available. It runs `npm ci`, lint, build, packages `dist/`, deploys through the restricted helper, smoke-tests HTTPS, and rolls back to the previously active release if a later deployment or smoke test fails.
+
+Configure a Pipeline job on the existing LAN-only Jenkins instance:
 
 1. Confirm the Jenkins Pipeline plugin is installed and enabled.
 2. Create a Pipeline job for the application repository.

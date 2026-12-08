@@ -33,7 +33,11 @@ in
     {
       assertion =
         builtins.elem pkgs.git config.services.jenkins.packages
-        && builtins.elem pkgs.nodejs_22 config.services.jenkins.packages;
+        && builtins.elem pkgs.nodejs_22 config.services.jenkins.packages
+        && builtins.elem pkgs.curl config.services.jenkins.packages
+        && builtins.elem pkgs.gnutar config.services.jenkins.packages
+        && builtins.elem pkgs.gzip config.services.jenkins.packages
+        && builtins.elem pkgs.coreutils config.services.jenkins.packages;
       message = "Jenkins must have the Git and Node.js build toolchain";
     }
 

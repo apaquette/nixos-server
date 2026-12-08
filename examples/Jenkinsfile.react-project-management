@@ -1,0 +1,142 @@
+pipeline {
+    agent any
+
+    options {
+        disableConcurrentBuilds()
+        timestamps()
+        buildDiscarder(logRotator(numToKeepStr: '15'))
+    }
+
+    triggers {
+        // The Jenkins controller remains LAN-only; polling avoids a public webhook.
+        pollSCM('H/5 * * * *')
+    }
+
+    environment {
+        APP_ID = 'project-manager'
+        APP_HOST = 'project-manager.apps.alexpaquette.dev'
+        APP_ROOT = '/srv/www/apps/project-manager'
+        INCOMING_DIR = '/var/lib/static-site-deploy/incoming'
+        DEPLOY_HELPER = '/run/current-system/sw/bin/publish-static-site'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+                script {
+                    env.RELEASE_COMMIT = sh(
+                        script: 'git rev-parse --short=12 HEAD',
+                        returnStdout: true
+                    ).trim()
+                }
+            }
+        }
+
+        stage('Verify build tools') {
+            steps {
+                sh '''
+                    set -eu
+                    node --version
+                    npm --version
+                    git --version
+                    tar --version
+                    curl --version
+                '''
+            }
+        }
+
+        stage('Install dependencies') {
+            steps {
+                sh 'npm ci'
+            }
+        }
+
+        stage('Lint') {
+            steps {
+                sh 'npm run lint'
+            }
+        }
+
+        stage('Build') {
+            steps {
+                sh '''
+                    set -eu
+                    npm run build
+                    test -s dist/index.html
+                '''
+            }
+        }
+
+        stage('Capture current release') {
+            steps {
+                script {
+                    def target = sh(
+                        script: "readlink '${APP_ROOT}/current' 2>/dev/null || true",
+                        returnStdout: true
+                    ).trim()
+
+                    env.PREVIOUS_RELEASE = target.startsWith('releases/')
+                        ? target.substring('releases/'.length())
+                        : ''
+                }
+            }
+        }
+
+        stage('Package') {
+            steps {
+                sh '''
+                    set -eu
+                    archive="${INCOMING_DIR}/${APP_ID}-${RELEASE_COMMIT}.tar.gz"
+                    temporary="${archive}.tmp"
+                    rm -f "${temporary}"
+                    tar -C dist -czf "${temporary}" .
+                    mv -f "${temporary}" "${archive}"
+                    test -s "${archive}"
+                '''
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                sh '''
+                    set -eu
+                    sudo -n "${DEPLOY_HELPER}" deploy "${APP_ID}" "${RELEASE_COMMIT}"
+                '''
+            }
+        }
+
+        stage('Smoke test') {
+            steps {
+                sh '''
+                    set -eu
+                    curl \
+                      --fail \
+                      --silent \
+                      --show-error \
+                      --location \
+                      --retry 12 \
+                      --retry-delay 5 \
+                      --retry-all-errors \
+                      "https://${APP_HOST}/" \
+                      >/dev/null
+                '''
+            }
+        }
+    }
+
+    post {
+        failure {
+            script {
+                if (env.PREVIOUS_RELEASE?.trim()) {
+                    echo "Deployment failed; restoring release ${env.PREVIOUS_RELEASE}."
+                    sh '''
+                        sudo -n "${DEPLOY_HELPER}" rollback "${APP_ID}" "${PREVIOUS_RELEASE}"
+                    '''
+                } else {
+                    echo 'No previous release was recorded; leaving the first deployment available for investigation.'
+                }
+            }
+        }
+    }
+}
