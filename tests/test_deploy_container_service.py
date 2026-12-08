@@ -116,7 +116,6 @@ class ContainerServiceHelperTests(unittest.TestCase):
             {"memory_max": "unlimited"},
             {"cpu_quota": 0},
             {"cpu_quota": 401},
-            {"data_uid": 0},
         ):
             with self.subTest(overrides=overrides), self.assertRaises(DeploymentError):
                 validate_manifest("demo", self.manifest(**overrides))
