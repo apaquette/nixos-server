@@ -24,6 +24,7 @@ SITE_NAMESPACE = "apps.alexpaquette.dev"
 MAX_ARCHIVE_BYTES = 128 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024
 MAX_FILES = 10_000
+MAX_ARCHIVE_ENTRIES = 20_000
 APP_ID_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$")
 COMMIT_PATTERN = re.compile(r"^[0-9a-f]{7,40}$")
 
@@ -84,7 +85,11 @@ def _extract_archive(archive_path: Path, destination: Path) -> None:
         total_size = 0
         file_count = 0
         with tarfile.open(fileobj=handle, mode="r:gz") as archive:
+            entry_count = 0
             for member in archive:
+                entry_count += 1
+                if entry_count > MAX_ARCHIVE_ENTRIES:
+                    raise DeploymentError("Archive contains too many entries.")
                 relative = _safe_member_path(member.name)
                 if relative is None:
                     if member.isdir():
@@ -163,7 +168,16 @@ def _current_target(current: Path) -> str | None:
         return None
     if not current.is_symlink():
         raise DeploymentError("The current deployment path must be a symbolic link.")
-    return os.readlink(current)
+    target = os.readlink(current)
+    target_path = PurePosixPath(target)
+    if (
+        target_path.is_absolute()
+        or len(target_path.parts) != 2
+        or target_path.parts[0] != "releases"
+        or not COMMIT_PATTERN.fullmatch(target_path.parts[1])
+    ):
+        raise DeploymentError("The current deployment link must target a managed release.")
+    return target
 
 
 def _set_current(app_directory: Path, commit: str) -> str | None:

@@ -26,7 +26,7 @@ pipeline {
                 checkout scm
                 script {
                     env.RELEASE_COMMIT = sh(
-                        script: 'git rev-parse --short=12 HEAD',
+                        script: 'git rev-parse HEAD',
                         returnStdout: true
                     ).trim()
                 }
@@ -76,9 +76,14 @@ pipeline {
                         returnStdout: true
                     ).trim()
 
-                    env.PREVIOUS_RELEASE = target.startsWith('releases/')
+                    if (target && !(target ==~ /releases\/[0-9a-f]{7,40}/)) {
+                        error("The active deployment link does not reference a managed release.")
+                    }
+
+                    env.PREVIOUS_RELEASE = target
                         ? target.substring('releases/'.length())
                         : ''
+                    env.DEPLOY_ATTEMPTED = 'false'
                 }
             }
         }
@@ -101,6 +106,7 @@ pipeline {
             steps {
                 sh '''
                     set -eu
+                    env.DEPLOY_ATTEMPTED = 'true'
                     sudo -n "${DEPLOY_HELPER}" deploy "${APP_ID}" "${RELEASE_COMMIT}"
                 '''
             }
@@ -128,13 +134,23 @@ pipeline {
     post {
         failure {
             script {
-                if (env.PREVIOUS_RELEASE?.trim()) {
+                if (env.DEPLOY_ATTEMPTED == 'true' && env.PREVIOUS_RELEASE?.trim()) {
                     echo "Deployment failed; restoring release ${env.PREVIOUS_RELEASE}."
                     sh '''
                         sudo -n "${DEPLOY_HELPER}" rollback "${APP_ID}" "${PREVIOUS_RELEASE}"
                     '''
-                } else {
+                } else if (env.DEPLOY_ATTEMPTED == 'true') {
                     echo 'No previous release was recorded; leaving the first deployment available for investigation.'
+                }
+            }
+        }
+        always {
+            script {
+                if (env.RELEASE_COMMIT?.trim()) {
+                    sh ''' 
+                        rm -f "${INCOMING_DIR}/${APP_ID}-${RELEASE_COMMIT}.tar.gz" \
+                              "${INCOMING_DIR}/${APP_ID}-${RELEASE_COMMIT}.tar.gz.tmp"
+                    '''
                 }
             }
         }

@@ -186,5 +186,63 @@ class StaticSiteHelperTests(unittest.TestCase):
                 f"releases/{commits[-1]}",
             )
 
+
+    def test_archive_rejects_excessive_directory_entries(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "site.tar.gz"
+            destination = root / "release"
+            destination.mkdir()
+            with tarfile.open(archive, "w:gz") as output:
+                for index in range(20_001):
+                    info = tarfile.TarInfo(f"directory-{index}")
+                    info.type = tarfile.DIRTYPE
+                    output.addfile(info)
+            with self.assertRaisesRegex(DeploymentError, "too many entries"):
+                _extract_archive(archive, destination)
+
+    def test_failed_update_preserves_the_active_release(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            app_root, incoming, sites = root / "apps", root / "incoming", root / "sites"
+            incoming.mkdir()
+            first, second = "a" * 40, "b" * 40
+            self.make_archive(incoming / f"demo-{first}.tar.gz", {"index.html": b"first"})
+            deploy(
+                "demo", first,
+                app_root=app_root, incoming_root=incoming, sites_root=sites,
+                owner_uid=os.getuid(), content_gid=os.getgid(),
+                reload_caddy=lambda: None,
+            )
+
+            bad_archive = incoming / f"demo-{second}.tar.gz"
+            self.make_archive(bad_archive, {"../outside.txt": b"unsafe"})
+            with self.assertRaises(DeploymentError):
+                deploy(
+                    "demo", second,
+                    app_root=app_root, incoming_root=incoming, sites_root=sites,
+                    owner_uid=os.getuid(), content_gid=os.getgid(),
+                    reload_caddy=lambda: None,
+                )
+
+            current = app_root / "demo" / "current"
+            self.assertEqual(os.readlink(current), f"releases/{first}")
+            self.assertEqual((current / "index.html").read_bytes(), b"first")
+
+    def test_current_symlink_rejects_targets_outside_release_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            app_directory = Path(temporary) / "demo"
+            app_directory.mkdir()
+            (app_directory / "current").symlink_to("/etc")
+            with self.assertRaisesRegex(DeploymentError, "managed release"):
+                deploy(
+                    "demo", "a" * 40,
+                    app_root=Path(temporary) / "apps",
+                    incoming_root=Path(temporary) / "incoming",
+                    sites_root=Path(temporary) / "sites",
+                    owner_uid=os.getuid(), content_gid=os.getgid(),
+                    reload_caddy=lambda: None,
+                )
+
 if __name__ == "__main__":
     unittest.main()
