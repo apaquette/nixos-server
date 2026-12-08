@@ -66,8 +66,6 @@ def validate_manifest(app_id: str, raw: object, *, namespace: str = SITE_NAMESPA
         "host_port",
         "health_path",
         "persistent_data",
-        "data_uid",
-        "data_gid",
         "secrets_file",
         "memory_max",
         "cpu_quota",
@@ -106,13 +104,6 @@ def validate_manifest(app_id: str, raw: object, *, namespace: str = SITE_NAMESPA
     if type(persistent_data) is not bool or type(secrets_file) is not bool:
         raise DeploymentError("persistent_data and secrets_file must be boolean values.")
 
-    data_uid = raw.get("data_uid", 1000)
-    data_gid = raw.get("data_gid", 1000)
-    if type(data_uid) is not int or not 1 <= data_uid <= 65535:
-        raise DeploymentError("data_uid must be a non-root numeric user ID.")
-    if type(data_gid) is not int or not 1 <= data_gid <= 65535:
-        raise DeploymentError("data_gid must be a non-root numeric group ID.")
-
     memory_max = raw.get("memory_max", "512M")
     if not isinstance(memory_max, str) or not MEMORY_PATTERN.fullmatch(memory_max):
         raise DeploymentError("memory_max must be a positive systemd memory value such as 512M or 2G.")
@@ -128,8 +119,6 @@ def validate_manifest(app_id: str, raw: object, *, namespace: str = SITE_NAMESPA
         "host_port": host_port,
         "health_path": health_path,
         "persistent_data": persistent_data,
-        "data_uid": data_uid,
-        "data_gid": data_gid,
         "secrets_file": secrets_file,
         "memory_max": memory_max,
         "cpu_quota": cpu_quota,
@@ -148,13 +137,14 @@ def quadlet_config(app_id: str, manifest: dict) -> str:
         "[Container]",
         f"Image={data['image']}",
         f"ContainerName={app_id}",
+        "UserNS=auto",
         f"PublishPort=127.0.0.1:{data['host_port']}:{data['container_port']}",
         "Pull=never",
         "NoNewPrivileges=true",
         "DropCapability=ALL",
     ]
     if data["persistent_data"]:
-        lines.append(f"Volume={APP_ROOT / app_id / 'data'}:/data")
+        lines.append(f"Volume={APP_ROOT / app_id / 'data'}:/data:U")
     if data["secrets_file"]:
         lines.append(f"EnvironmentFile={APP_ROOT / app_id / 'secrets.env'}")
     lines.extend(
@@ -330,7 +320,7 @@ def _activate(
         caddy_gid = grp.getgrnam("caddy").gr_gid
     if manifest["persistent_data"]:
         data_directory = app_directory / "data"
-        _ensure_directory(data_directory, manifest["data_uid"], manifest["data_gid"], 0o750)
+        _ensure_directory(data_directory, 0, 0, 0o750)
     if manifest["secrets_file"]:
         _validate_secret_file(app_directory)
 
