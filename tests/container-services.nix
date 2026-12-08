@@ -9,6 +9,18 @@ with helpers;
 
   (assertEqual "Podman runtime is enabled" true config.virtualisation.podman.enable)
 
+  (assertEqual
+    "Caddy imports container application routes"
+    true
+    (lib.hasInfix
+      "import /var/lib/caddy/sites-enabled/*.caddy"
+      config.services.caddy.extraConfig))
+
+  (assertContains
+    "Caddy application route directory is provisioned"
+    "d /var/lib/caddy/sites-enabled 0750 root caddy - -"
+    config.systemd.tmpfiles.rules)
+
   (assertContains
     "Container application root is provisioned"
     "d /var/lib/container-apps 0755 root root - -"
@@ -66,4 +78,12 @@ with helpers;
   (helpers.assertPathExists
     "container service deployment helper source"
     ../scripts/deploy_container_service.py)
+
+  (helpers.assertPathExists
+    "React static container example"
+    ../examples/Containerfile.react-project-management)
+
+  (helpers.assertPathExists
+    "React static Caddy configuration"
+    ../examples/Caddyfile.react-spa)
 ]
