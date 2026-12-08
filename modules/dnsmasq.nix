@@ -7,9 +7,9 @@ let
   publishedServices =
     serviceExposure.publishedServices config.services.caddy.enable config.server.services;
 
-  staticSiteDnsEntry = lib.optional
-    config.server.staticSites.enable
-    "/${config.server.staticSites.domain}/${network.lanAddress}";
+  applicationDnsEntry = lib.optional
+    config.server.applications.enable
+    "/${config.server.applications.domain}/${network.lanAddress}";
 in
 {
   services.dnsmasq = {
@@ -28,7 +28,7 @@ in
       address = map
         (service: "/${service.hostname}/${network.lanAddress}")
         (builtins.attrValues publishedServices)
-        ++ staticSiteDnsEntry;
+        ++ applicationDnsEntry;
       server = network.dnsServers;
       no-resolv = true;
       cache-size = 1000;
