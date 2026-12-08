@@ -46,6 +46,7 @@
     ../../modules/immich.nix
     ../../modules/jenkins.nix
     ../../modules/static-sites.nix
+    ../../modules/container-services.nix
     ../../modules/nextcloud.nix
     ../../modules/foundryvtt.nix
   ];
