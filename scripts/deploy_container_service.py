@@ -48,6 +48,11 @@ def validate_app_id(app_id: str) -> str:
     return app_id
 
 
+def service_unit_name(app_id: str) -> str:
+    """Return a collision-resistant systemd unit name for a deployed app."""
+    return f"application-{validate_app_id(app_id)}"
+
+
 def validate_release(release: str) -> str:
     if not RELEASE_PATTERN.fullmatch(release):
         raise DeploymentError("Release identifier must contain 7-40 lowercase hexadecimal characters.")
@@ -284,7 +289,7 @@ def _check_host_port(app_id: str, host_port: int, quadlet_root: Path) -> None:
     if not quadlet_root.exists():
         return
     for path in quadlet_root.glob("*.container"):
-        if path.name == f"{app_id}.container":
+        if path.name == f"{service_unit_name(app_id)}.container":
             continue
         if path.is_symlink() or not path.is_file():
             raise DeploymentError(f"Unexpected Quadlet entry: {path.name}")
@@ -327,7 +332,7 @@ def _activate(
         _validate_secret_file(app_directory)
 
     _atomic_write(
-        quadlet_root / f"{app_id}.container",
+        quadlet_root / f"{service_unit_name(app_id)}.container",
         quadlet_config(app_id, manifest),
         owner_uid=0,
         group_gid=quadlet_gid,
@@ -341,7 +346,7 @@ def _activate(
         mode=0o640,
     )
     run_command([SYSTEMCTL, "daemon-reload"])
-    run_command([SYSTEMCTL, "restart", f"{app_id}.service"])
+    run_command([SYSTEMCTL, "restart", f"{service_unit_name(app_id)}.service"])
     run_command([SYSTEMCTL, "reload", "caddy"])
 
 
