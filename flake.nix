@@ -89,10 +89,6 @@
           inherit pkgs lib;
         };
 
-        static-site-helper = import ./tests/static-site-helper.nix {
-          inherit pkgs;
-        };
-
         container-service-helper = import ./tests/container-service-helper.nix {
           inherit pkgs;
         };
