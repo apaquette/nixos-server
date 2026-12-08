@@ -88,7 +88,7 @@ The final runtime image contains Caddy and the generated site only. Node.js is u
 
 Server-side applications use their own runtime as the image entrypoint. A .NET example would publish an ASP.NET Core application into a runtime image; a Python example would package the application and its pinned dependencies; a Node.js server would use a production-only dependency stage.
 
-Jenkins does not need to know which language or framework an image uses. It builds the image from the repository's Dockerfile/Dockerfile, pushes it, and deploys the immutable digest.
+Jenkins does not need to know which language or framework an image uses. It builds the image from the repository's Dockerfile, pushes it, and deploys the immutable digest.
 
 A generic pipeline example is provided in [Jenkinsfile.container-service](../examples/Jenkinsfile.container-service).
 
