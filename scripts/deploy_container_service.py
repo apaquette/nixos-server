@@ -394,7 +394,12 @@ def _restore_previous(
     )
 
 
-def _prune_releases(directory: Path, current: str, keep: int = 5) -> None:
+def _prune_releases(
+    directory: Path,
+    current: str,
+    previous: str | None = None,
+    keep: int = 5,
+) -> None:
     releases = [
         path
         for path in directory.glob("*.json")
@@ -402,6 +407,8 @@ def _prune_releases(directory: Path, current: str, keep: int = 5) -> None:
     ]
     releases.sort(key=lambda path: path.stat().st_mtime, reverse=True)
     retained = {f"{current}.json"}
+    if previous is not None:
+        retained.add(f"{validate_release(previous)}.json")
     for path in releases:
         if len(retained) >= keep:
             break
@@ -521,7 +528,7 @@ def deploy(
                 raise DeploymentError(str(error)) from error
 
             manifest_path.unlink(missing_ok=True)
-            _prune_releases(releases_directory, release)
+            _prune_releases(releases_directory, release, previous)
     finally:
         try:
             os.close(lock_fd)
