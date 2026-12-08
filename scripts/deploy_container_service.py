@@ -355,6 +355,7 @@ def _restore_previous(
     owner_uid: int,
     group_gid: int,
     caddy_gid: int,
+    pull_image: Callable[[str], None],
     run_command: Callable[[list[str]], None],
 ) -> None:
     quadlet_file = quadlet_root / f"{app_id}.container"
@@ -372,6 +373,7 @@ def _restore_previous(
         return
 
     manifest = _load_release(app_directory, app_id, previous)
+    pull_image(manifest["image"])
     _set_current(app_directory, previous)
     _activate(
         app_id,
@@ -502,6 +504,7 @@ def deploy(
                         owner_uid=owner_uid,
                         group_gid=group_gid,
                         caddy_gid=caddy_gid,
+                        pull_image=pull_image,
                         run_command=run_command,
                     )
                 except Exception as rollback_error:
