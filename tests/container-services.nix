@@ -42,14 +42,40 @@ with helpers;
     config.systemd.tmpfiles.rules)
 
   (assertEqual
-    "Rootful containers use a non-host UID mapping range"
-    [ { startUid = 200000; count = 65536; } ]
-    config.users.users.root.subUidRanges)
+    "Rootful Podman auto namespace has its dedicated allocation account"
+    true
+    (config.users.users.containers.isSystemUser
+      && config.users.users.containers.group == "containers"
+      && config.users.users.containers.home == "/var/empty"
+      && !config.users.users.containers.createHome))
 
   (assertEqual
-    "Rootful containers use a non-host GID mapping range"
-    [ { startGid = 200000; count = 65536; } ]
-    config.users.users.root.subGidRanges)
+    "Rootful Podman auto namespace uses its own subordinate UID pool"
+    [ { startUid = 200000; count = 1048576; } ]
+    config.users.users.containers.subUidRanges)
+
+  (assertEqual
+    "Rootful Podman auto namespace uses its own subordinate GID pool"
+    [ { startGid = 200000; count = 1048576; } ]
+    config.users.users.containers.subGidRanges)
+
+  (assertEqual
+    "Rootless Jenkins and rootful Podman UID pools do not overlap"
+    true
+    (config.users.users.jenkins.subUidRanges
+      == [ { startUid = 100000; count = 65536; } ]
+      && (builtins.head config.users.users.jenkins.subUidRanges).startUid
+        + (builtins.head config.users.users.jenkins.subUidRanges).count
+        <= (builtins.head config.users.users.containers.subUidRanges).startUid))
+
+  (assertEqual
+    "Rootless Jenkins and rootful Podman GID pools do not overlap"
+    true
+    (config.users.users.jenkins.subGidRanges
+      == [ { startGid = 100000; count = 65536; } ]
+      && (builtins.head config.users.users.jenkins.subGidRanges).startGid
+        + (builtins.head config.users.users.jenkins.subGidRanges).count
+        <= (builtins.head config.users.users.containers.subGidRanges).startGid))
 
   (assertEqual
     "Container deployment helper is installed in the system profile"
