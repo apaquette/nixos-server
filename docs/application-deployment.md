@@ -132,7 +132,7 @@ The hostname must be exactly `<app-id>.<configured-domain>`. The host port must 
 └── <app-id>-<commit-sha>.json
 
 /etc/containers/systemd/
-└── <app-id>.container
+└── application-<app-id>.container
 
 /var/lib/caddy/sites-enabled/
 └── <app-id>.caddy
@@ -160,8 +160,8 @@ Caddy terminates TLS and reverse-proxies to the loopback port. When a health pat
 Useful operations:
 
 ```sh
-systemctl status <app-id>.service
-journalctl -u <app-id>.service
+systemctl status application-<app-id>.service
+journalctl -u application-<app-id>.service
 podman images
 sudo -n deploy-container-service current <app-id>
 sudo -n deploy-container-service rollback <app-id> <commit-sha>
@@ -194,7 +194,7 @@ The Jenkins account has its own subordinate UID/GID range and uses rootless Podm
 
 The Jenkins systemd service requires user namespaces, subordinate-ID mapping helpers, and delegated cgroup access for rootless image builds. This requires relaxing `PrivateUsers`, `RestrictNamespaces`, `NoNewPrivileges`, and `ProtectControlGroups` for the Jenkins service. Jenkins remains an unprivileged account and has no access to the rootful Podman socket. Its only privileged operation is the application deployment helper.
 
-This increases the impact of a compromised Jenkins pipeline. Only configure trusted application repositories and reviewed production branches in this Jenkins instance. Do not run arbitrary pull-request code with production deployment credentials.
+This increases the impact of a compromised Jenkins pipeline. The helper currently grants the Jenkins service account deployment authority over every application in the namespace; it does not enforce per-job or per-repository app ownership. A pipeline can therefore replace, roll back, or undeploy another managed application and can request that application's already-provisioned `/data` or `secrets.env` mount. Treat Jenkins and every job allowed to invoke the helper as one trusted administrative boundary. Only configure repositories and reviewed production branches that you trust with that authority. Do not run arbitrary pull-request code with production deployment credentials.
 
 ## DNS
 
