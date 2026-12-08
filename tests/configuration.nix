@@ -10,7 +10,7 @@ let
     { name = "storage"; result = import ./storage.nix { inherit config helpers; }; }
     { name = "storage-volumes"; result = import ./storage-volumes.nix { inherit config helpers; }; }
     { name = "users"; result = import ./users.nix { inherit config helpers; }; }
-    { name = "caddy"; result = import ./caddy.nix { inherit config helpers; }; }
+    { name = "caddy"; result = import ./caddy.nix { inherit config lib helpers; }; }
     { name = "dnsmasq"; result = import ./dnsmasq.nix { inherit config lib helpers; }; }
     { name = "jellyfin"; result = import ./jellyfin.nix { inherit config pkgs helpers; }; }
     { name = "media-services"; result = import ./media-services.nix { inherit config helpers; }; }

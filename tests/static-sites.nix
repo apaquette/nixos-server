@@ -59,7 +59,7 @@ with helpers;
         builtins.elem "jenkins" (rule.users or [ ])
         && builtins.any
           (command:
-            lib.hasInfix "publish-static-site" command.command
+            lib.hasInfix "/run/current-system/sw/bin/publish-static-site" command.command
             && builtins.elem "NOPASSWD" command.options)
           (rule.commands or [ ]))
       config.security.sudo.extraRules))

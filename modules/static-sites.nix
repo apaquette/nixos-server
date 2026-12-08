@@ -37,7 +37,7 @@ in
       users = [ "jenkins" ];
       commands = [
         {
-          command = "${publishStaticSite}/bin/publish-static-site";
+          command = "/run/current-system/sw/bin/publish-static-site";
           options = [ "NOPASSWD" ];
         }
       ];
