@@ -10,7 +10,54 @@
     port = 8082;
 
     plugins = null;
-    packages = [ pkgs.git pkgs.nodejs_22 pkgs.curl pkgs.gnutar pkgs.gzip pkgs.coreutils ];
+    packages = [
+      pkgs.git
+      pkgs.nodejs_22
+      pkgs.curl
+      pkgs.gnutar
+      pkgs.gzip
+      pkgs.coreutils
+      pkgs.python3
+      config.virtualisation.podman.package
+      pkgs.fuse-overlayfs
+      pkgs.slirp4netns
+    ];
+  };
+
+  # Jenkins builds OCI images as its own unprivileged account. It never receives
+  # access to the rootful Podman socket or the privileged runtime helper beyond
+  # the dedicated deploy command.
+  users.users.jenkins = {
+    subUidRanges = [
+      {
+        startUid = 100000;
+        count = 65536;
+      }
+    ];
+    subGidRanges = [
+      {
+        startGid = 100000;
+        count = 65536;
+      }
+    ];
+    linger = true;
+  };
+
+  systemd.services.jenkins = {
+    environment = {
+      XDG_RUNTIME_DIR = "/run/user/${toString config.ids.uids.jenkins}";
+    };
+
+    serviceConfig = {
+      # Rootless Podman needs user namespaces and setuid mapping helpers.
+      # Delegation permits the build container's cgroup subtree to be managed.
+      PrivateUsers = lib.mkForce false;
+      RestrictNamespaces = lib.mkForce false;
+      NoNewPrivileges = lib.mkForce false;
+      ProtectControlGroups = lib.mkForce false;
+      Delegate = true;
+      ReadWritePaths = [ "/run/user/${toString config.ids.uids.jenkins}" ];
+    };
   };
 
   server.services.jenkins.httpUpstream = lib.mkDefault
