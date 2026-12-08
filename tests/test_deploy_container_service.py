@@ -182,8 +182,8 @@ class ContainerServiceHelperTests(unittest.TestCase):
 
         data_directory = self.app_root / "demo" / "data"
         self.assertTrue(data_directory.is_dir())
-        self.assertEqual(data_directory.stat().st_uid, 0)
-        self.assertEqual(data_directory.stat().st_gid, 0)
+        self.assertEqual(data_directory.stat().st_uid, self.owner_uid)
+        self.assertEqual(data_directory.stat().st_gid, self.group_gid)
         self.assertEqual(data_directory.stat().st_mode & 0o777, 0o750)
 
     def test_manifest_symlinks_are_rejected(self) -> None:
