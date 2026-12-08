@@ -15,7 +15,7 @@ let
     map
       (hostname: lib.removeSuffix ".${publicDomain}" hostname)
       publicHostnames
-    ++ lib.optional config.server.staticSites.enable config.server.staticSites.originHostname
+    ++ lib.optional config.server.applications.enable config.server.applications.originHostname
   );
 in
 {
