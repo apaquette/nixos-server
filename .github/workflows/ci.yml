@@ -52,6 +52,7 @@ jobs:
           .#checks.x86_64-linux.configuration
           .#checks.x86_64-linux.multi-host
           .#checks.x86_64-linux.static-site-helper
+          .#checks.x86_64-linux.container-service-helper
 
   homelab-build:
     name: Build homelab system
