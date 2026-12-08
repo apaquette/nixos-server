@@ -33,7 +33,6 @@ let
     { name = "beszel"; result = import ./beszel.nix { inherit config pkgs unstable lib helpers; }; }
     { name = "immich"; result = import ./immich.nix { inherit config lib unstable helpers; }; }
     { name = "jenkins"; result = import ./jenkins.nix { inherit config lib pkgs; }; }
-    { name = "static-sites"; result = import ./static-sites.nix { inherit config pkgs lib helpers; }; }
     { name = "container-services"; result = import ./container-services.nix { inherit config pkgs lib helpers; }; }
     { name = "nextcloud"; result = import ./nextcloud.nix { inherit config pkgs lib helpers; }; }
     { name = "test-runner"; result = import ./test-runner.nix { inherit helpers; }; }
