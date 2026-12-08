@@ -3,6 +3,10 @@
 with helpers;
 
 [
+  (assertEqual "Application deployment namespace is enabled" true config.server.applications.enable)
+  (assertEqual "Application hostname namespace" "apps.alexpaquette.dev" config.server.applications.domain)
+  (assertEqual "Application Dynamic DNS origin" "apps-origin" config.server.applications.originHostname)
+
   (assertEqual "Podman runtime is enabled" true config.virtualisation.podman.enable)
 
   (assertContains
