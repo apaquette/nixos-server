@@ -96,6 +96,14 @@ dnsmasq derives local DNS records from active service contracts in `server.servi
 
 Internal service names resolve to the host on the local network, while Caddy handles the corresponding HTTP/TLS routing.
 
+### Static application hosting
+
+The homelab imports a generic static-site capability. NixOS provisions the shared application root, deployment staging area, Caddy site-import directory, permissions, and a restricted publication helper once. Jenkins publishes versioned static builds and creates application-specific Caddy snippets at runtime.
+
+Application hostnames live beneath `apps.alexpaquette.dev`. A Namecheap `apps-origin` A + Dynamic DNS record supplies the changing public IPv4 address, while the manually configured `*.apps` CNAME provides wildcard application resolution. dnsmasq maps the application namespace to the homelab LAN address, avoiding reliance on NAT reflection for local access.
+
+The infrastructure configuration does not enumerate deployed applications. Adding or updating an application therefore does not require a NixOS rebuild. Jenkins writes only to its incoming staging directory and invokes the narrowly scoped `publish-static-site` helper. The helper validates identifiers and archive contents, publishes root-owned releases readable by Caddy, activates the `current` symlink atomically, and reloads Caddy only when a new hostname is registered.
+
 ### Caddy
 
 Caddy is the single reverse-proxy entry point for HTTP services.

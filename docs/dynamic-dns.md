@@ -10,12 +10,16 @@ The updater manages these host labels in the `alexpaquette.dev` DNS zone:
 
 | Host label | Fully qualified name |
 |---|---|
+| `apps-origin` | `apps-origin.alexpaquette.dev` |
 | `cloud` | `cloud.alexpaquette.dev` |
+| `foundry` | `foundry.alexpaquette.dev` |
 | `jellyfin` | `jellyfin.alexpaquette.dev` |
 | `seerr` | `seerr.alexpaquette.dev` |
 | `immich` | `immich.alexpaquette.dev` |
 | `ntfy` | `ntfy.alexpaquette.dev` |
 | `mc` | `mc.alexpaquette.dev` |
+
+The `apps-origin` A record is the dynamically updated origin for the application namespace. Namecheap has a manually configured wildcard CNAME, `*.apps.alexpaquette.dev`, pointing to `apps-origin.alexpaquette.dev`. ddclient updates the A record only; it does not create or modify the wildcard CNAME.
 
 The module intentionally configures IPv4 only. It does not manage AAAA records.
 
@@ -24,7 +28,9 @@ The module intentionally configures IPv4 only. It does not manage AAAA records.
 1. Confirm that `alexpaquette.dev` uses Namecheap BasicDNS, PremiumDNS, or FreeDNS. Namecheap Dynamic DNS will not update records served by another authoritative DNS provider.
 2. In Namecheap Advanced DNS, enable **Dynamic DNS** for the domain.
 3. Generate or copy the domain's dedicated Dynamic DNS password. This is not the Namecheap account password and is not a general Namecheap API token.
-4. Ensure each managed host label is configured as an **A + Dynamic DNS Record** in Namecheap Advanced DNS. The module supplies the host labels; the apex domain is supplied as the ddclient login.
+4. Ensure each managed host label, including `apps-origin`, is configured as an **A + Dynamic DNS Record** in Namecheap Advanced DNS.
+5. Create a **CNAME Record** with Host `*.apps` and Value `apps-origin.alexpaquette.dev`. This is a one-time manual DNS record; ddclient only updates the A-record target.
+6. Keep all existing explicit public service A + Dynamic DNS records. They are unaffected and take precedence over wildcard answers.
 
 Namecheap's endpoint is `dynamicdns.park-your-domain.com`.
 
@@ -74,6 +80,9 @@ dig +short A seerr.alexpaquette.dev
 dig +short A immich.alexpaquette.dev
 dig +short A ntfy.alexpaquette.dev
 dig +short A mc.alexpaquette.dev
+dig +short A apps-origin.alexpaquette.dev
+dig +short CNAME project-manager.apps.alexpaquette.dev
+dig +short A project-manager.apps.alexpaquette.dev
 ```
 
 The records should converge on the current public IPv4 address. DNS caching and TTLs can delay when external resolvers observe an update.
@@ -84,6 +93,7 @@ The updater does not modify the local `dnsmasq` overrides. LAN clients should co
 
 - Check `systemctl status ddclient.service` and `journalctl -u ddclient.service` for Namecheap response errors.
 - Confirm the domain still uses Namecheap DNS and Dynamic DNS remains enabled.
-- Confirm all six host labels exist as Dynamic DNS A records.
+- Confirm all eight managed host labels exist as Dynamic DNS A records, including `apps-origin`.
+- Confirm the `*.apps` CNAME exists and resolves through `apps-origin.alexpaquette.dev`.
 - Confirm the SOPS key is present in `secrets/homelab.yaml` and the runtime secret exists at `/run/secrets/namecheap-ddns-password`.
 - Do not print the secret or paste it into logs when troubleshooting.
