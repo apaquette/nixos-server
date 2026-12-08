@@ -1,12 +1,25 @@
 { config, lib, pkgs, ... }:
 
 let
+  siteNamespace = config.server.staticSites.domain;
+  helperSource = builtins.replaceStrings
+    [ "SITE_NAMESPACE = \"apps.alexpaquette.dev\"" ]
+    [ "SITE_NAMESPACE = ${builtins.toJSON siteNamespace}" ]
+    (builtins.readFile ../scripts/publish_static_site.py);
+
   publishStaticSite = pkgs.writeScriptBin "publish-static-site" ''
     #!${pkgs.python3}/bin/python3
-    ${builtins.readFile ../scripts/publish_static_site.py}
+    ${helperSource}
   '';
 in
 {
+  assertions = [
+    {
+      assertion = config.server.staticSites.domain != null;
+      message = "Static application hosting requires server.staticSites.domain.";
+    }
+  ];
+
   server.staticSites = {
     enable = true;
     domain = lib.mkDefault "apps.${config.server.network.publicDomain}";

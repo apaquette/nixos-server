@@ -160,5 +160,31 @@ class StaticSiteHelperTests(unittest.TestCase):
             self.assertEqual(calls, 2)
 
 
+
+    def test_retention_keeps_five_releases_including_current(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            app_root, incoming, sites = root / "apps", root / "incoming", root / "sites"
+            incoming.mkdir()
+            arguments = {
+                "app_root": app_root, "incoming_root": incoming, "sites_root": sites,
+                "owner_uid": os.getuid(), "content_gid": os.getgid(),
+                "reload_caddy": lambda: None,
+            }
+            commits = [f"{value:x}" * 40 for value in range(1, 7)]
+            for commit in commits:
+                self.make_archive(
+                    incoming / f"demo-{commit}.tar.gz",
+                    {"index.html": commit.encode("ascii")},
+                )
+                deploy("demo", commit, **arguments)
+
+            releases = list((app_root / "demo" / "releases").iterdir())
+            self.assertEqual(len(releases), 5)
+            self.assertEqual(
+                os.readlink(app_root / "demo" / "current"),
+                f"releases/{commits[-1]}",
+            )
+
 if __name__ == "__main__":
     unittest.main()

@@ -13,13 +13,13 @@ The updater manages these host labels in the `alexpaquette.dev` DNS zone:
 | `apps-origin` | `apps-origin.alexpaquette.dev` |
 | `cloud` | `cloud.alexpaquette.dev` |
 | `foundry` | `foundry.alexpaquette.dev` |
-| `jellyfin` | `jellyfin.alexpaquette.dev` |
-| `seerr` | `seerr.alexpaquette.dev` |
 | `immich` | `immich.alexpaquette.dev` |
-| `ntfy` | `ntfy.alexpaquette.dev` |
+| `jellyfin` | `jellyfin.alexpaquette.dev` |
 | `mc` | `mc.alexpaquette.dev` |
+| `ntfy` | `ntfy.alexpaquette.dev` |
+| `seerr` | `seerr.alexpaquette.dev` |
 
-The `apps-origin` A record is the dynamically updated origin for the application namespace. Namecheap has a manually configured wildcard CNAME, `*.apps.alexpaquette.dev`, pointing to `apps-origin.alexpaquette.dev`. ddclient updates the A record only; it does not create or modify the wildcard CNAME.
+The `apps-origin` A record is the dynamically updated origin for the application namespace. The intended DNS design uses a manually configured wildcard CNAME, `*.apps.alexpaquette.dev`, pointing to `apps-origin.alexpaquette.dev`. This nested wildcard must be confirmed in Namecheap's DNS editor and validated with a test hostname before public deployment. ddclient updates the A record only; it does not create or modify the wildcard CNAME.
 
 The module intentionally configures IPv4 only. It does not manage AAAA records.
 
@@ -29,8 +29,10 @@ The module intentionally configures IPv4 only. It does not manage AAAA records.
 2. In Namecheap Advanced DNS, enable **Dynamic DNS** for the domain.
 3. Generate or copy the domain's dedicated Dynamic DNS password. This is not the Namecheap account password and is not a general Namecheap API token.
 4. Ensure each managed host label, including `apps-origin`, is configured as an **A + Dynamic DNS Record** in Namecheap Advanced DNS.
-5. Create a **CNAME Record** with Host `*.apps` and Value `apps-origin.alexpaquette.dev`. This is a one-time manual DNS record; ddclient only updates the A-record target.
+5. Confirm that Namecheap accepts a **CNAME Record** with Host `*.apps` and Value `apps-origin.alexpaquette.dev`. Create it only after confirming the nested wildcard owner is accepted.
 6. Keep all existing explicit public service A + Dynamic DNS records. They are unaffected and take precedence over wildcard answers.
+
+If Namecheap does not accept the nested wildcard record, do not substitute a root-level `*` wildcard: that would also resolve otherwise undefined infrastructure names. Instead, consider delegating the `apps.alexpaquette.dev` subdomain with NS records to a DNS provider that supports the required nested wildcard.
 
 Namecheap's endpoint is `dynamicdns.park-your-domain.com`.
 
@@ -75,6 +77,7 @@ Check the public DNS answers:
 
 ```sh
 dig +short A cloud.alexpaquette.dev
+dig +short A foundry.alexpaquette.dev
 dig +short A jellyfin.alexpaquette.dev
 dig +short A seerr.alexpaquette.dev
 dig +short A immich.alexpaquette.dev

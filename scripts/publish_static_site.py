@@ -220,7 +220,11 @@ def _prune_releases(directory: Path, current_commit: str, keep: int = 5) -> None
         if path.is_dir() and not path.is_symlink() and COMMIT_PATTERN.fullmatch(path.name)
     ]
     releases.sort(key=lambda path: path.stat().st_mtime, reverse=True)
-    retained = {path.name for path in releases[:keep]} | {current_commit}
+    retained = {current_commit}
+    for release in releases:
+        if len(retained) >= keep:
+            break
+        retained.add(release.name)
     for release in releases:
         if release.name not in retained:
             shutil.rmtree(release)
