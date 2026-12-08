@@ -30,6 +30,9 @@ in
   # services from root-managed files in /etc/containers/systemd.
   virtualisation.podman.enable = true;
 
+  # Jenkins can write only deployment manifests to its staging directory.
+  users.users.jenkins.extraGroups = [ "jenkins-deploy" ];
+
   # User namespaces ensure container UID 0 is never mapped to host UID 0.
   # This range is separate from Jenkins' rootless build range.
   users.users.root.subUidRanges = [
