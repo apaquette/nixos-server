@@ -467,7 +467,7 @@ def deploy(
 
             _check_host_port(app_id, manifest["host_port"], quadlet_root)
             if manifest["secrets_file"]:
-                _validate_secret_file(app_directory)
+                _validate_secret_file(app_directory, owner_uid=owner_uid)
 
             release_file = releases_directory / f"{release}.json"
             serialized = json.dumps(manifest, sort_keys=True, indent=2) + "\n"
