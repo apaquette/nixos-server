@@ -1,0 +1,64 @@
+{ config, lib, pkgs, ... }:
+
+let
+  namespace = config.server.staticSites.domain;
+  helperSource = builtins.replaceStrings
+    [ "SITE_NAMESPACE = \"apps.alexpaquette.dev\"" ]
+    [ "SITE_NAMESPACE = $builtins.toJSON namespace$" ]
+    (builtins.readFile ../scripts/deploy_container_service.py);
+
+  deployContainerService = pkgs.writeScriptBin "deploy-container-service" ''
+    #!$pkgs.python3$/bin/python3
+    $helperSource$
+  '';
+in
+{
+  assertions = [
+    {
+      assertion = namespace != null;
+      message = "Container application hosting requires server.staticSites.domain.";
+    }
+  ];
+
+  # Rootful Podman is the production runtime. Quadlet generates systemd
+  # services from root-managed files in /etc/containers/systemd.
+  virtualisation.podman.enable = true;
+
+  # User namespaces ensure container UID 0 is never mapped to host UID 0.
+  # This range is separate from Jenkins' rootless build range.
+  users.users.root.subUidRanges = [
+    {
+      startUid = 200000;
+      count = 65536;
+    }
+  ];
+  users.users.root.subGidRanges = [
+    {
+      startGid = 200000;
+      count = 65536;
+    }
+  ];
+
+  systemd.tmpfiles.rules = [
+    "d /var/lib/container-apps 0755 root root - -"
+    "d /var/lib/container-service-deploy 0750 root jenkins-deploy - -"
+    "d /var/lib/container-service-deploy/incoming 2770 jenkins jenkins-deploy - -"
+    "d /etc/containers/systemd 0755 root root - -"
+  ];
+
+  environment.systemPackages = [ deployContainerService ];
+
+  # Jenkins may stage a JSON deployment manifest, but cannot alter Quadlet
+  # units, Caddy configuration, release metadata, or runtime data directly.
+  security.sudo.extraRules = [
+    {
+      users = [ "jenkins" ];
+      commands = [
+        {
+          command = "/run/current-system/sw/bin/deploy-container-service";
+          options = [ "NOPASSWD" ];
+        }
+      ];
+    }
+  ];
+}
