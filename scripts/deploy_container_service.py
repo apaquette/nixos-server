@@ -312,6 +312,8 @@ def _activate(
     quadlet_root: Path,
     sites_root: Path,
     app_directory: Path,
+    owner_uid: int = 0,
+    group_gid: int = 0,
     quadlet_gid: int = 0,
     caddy_gid: int | None = None,
     run_command: Callable[[list[str]], None] = _run_command,
@@ -320,7 +322,7 @@ def _activate(
         caddy_gid = grp.getgrnam("caddy").gr_gid
     if manifest["persistent_data"]:
         data_directory = app_directory / "data"
-        _ensure_directory(data_directory, 0, 0, 0o750)
+        _ensure_directory(data_directory, owner_uid, group_gid, 0o750)
     if manifest["secrets_file"]:
         _validate_secret_file(app_directory)
 
@@ -377,6 +379,8 @@ def _restore_previous(
         quadlet_root=quadlet_root,
         sites_root=sites_root,
         app_directory=app_directory,
+        owner_uid=owner_uid,
+        group_gid=group_gid,
         quadlet_gid=group_gid,
         caddy_gid=caddy_gid,
         run_command=run_command,
@@ -481,6 +485,8 @@ def deploy(
                     quadlet_root=quadlet_root,
                     sites_root=sites_root,
                     app_directory=app_directory,
+                    owner_uid=owner_uid,
+                    group_gid=group_gid,
                     quadlet_gid=group_gid,
                     caddy_gid=caddy_gid,
                     run_command=run_command,
@@ -525,6 +531,7 @@ def rollback(
     owner_uid: int = 0,
     group_gid: int = 0,
     caddy_gid: int | None = None,
+    pull_image: Callable[[str], None] = _pull_image,
     run_command: Callable[[list[str]], None] = _run_command,
 ) -> None:
     validate_app_id(app_id)
@@ -547,6 +554,7 @@ def rollback(
             if previous is None:
                 raise DeploymentError(f"Application has no active release: {app_id}")
             target_manifest = _load_release(app_directory, app_id, release)
+            pull_image(target_manifest["image"])
             try:
                 _set_current(app_directory, release)
                 _activate(
@@ -555,6 +563,8 @@ def rollback(
                     quadlet_root=quadlet_root,
                     sites_root=sites_root,
                     app_directory=app_directory,
+                    owner_uid=owner_uid,
+                    group_gid=group_gid,
                     quadlet_gid=group_gid,
                     caddy_gid=caddy_gid,
                     run_command=run_command,
