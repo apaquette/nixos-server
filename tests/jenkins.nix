@@ -1,4 +1,4 @@
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 
 let
   jenkins = config.systemd.services.jenkins;
@@ -31,8 +31,10 @@ in
     }
 
     {
-      assertion = config.services.jenkins.packages == [ ];
-      message = "Jenkins must not introduce an unnecessary build toolchain";
+      assertion =
+        builtins.elem pkgs.git config.services.jenkins.packages
+        && builtins.elem pkgs.nodejs_22 config.services.jenkins.packages;
+      message = "Jenkins must have the Git and Node.js build toolchain";
     }
 
     {
