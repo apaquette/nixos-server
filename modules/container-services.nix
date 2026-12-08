@@ -13,6 +13,12 @@ let
   '';
 in
 {
+  server.applications = {
+    enable = true;
+    domain = lib.mkDefault "apps.${config.server.network.publicDomain}";
+    originHostname = lib.mkDefault "apps-origin";
+  };
+
   assertions = [
     {
       assertion = namespace != null;
