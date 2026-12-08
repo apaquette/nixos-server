@@ -61,7 +61,7 @@ Each application is delivered as one Linux OCI image. The initial platform contr
 An image should:
 - contain the application and all production runtime dependencies;
 - expose one HTTP endpoint;
-- listen on the configured container port;
+- listen on the configured container port on all container interfaces (for example, `0.0.0.0`), not only the container's loopback interface;
 - handle termination signals and shut down cleanly;
 - write persistent data only to `/data` when persistence is enabled;
 - read secrets from environment variables when the optional host-managed environment file is enabled;
