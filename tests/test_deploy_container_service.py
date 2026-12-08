@@ -291,6 +291,10 @@ class ContainerServiceHelperTests(unittest.TestCase):
             path = releases / f"{release}.json"
             path.write_text("{}", encoding="utf-8")
             os.utime(path, (index + 1, index + 1))
+        for release in (previous, current_release):
+            path = releases / f"{release}.json"
+            path.write_text("{}", encoding="utf-8")
+            os.utime(path, (0, 0))
 
         _prune_releases(releases, current_release, previous)
 
