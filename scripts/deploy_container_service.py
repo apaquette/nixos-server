@@ -583,6 +583,7 @@ def rollback(
                         owner_uid=owner_uid,
                         group_gid=group_gid,
                         caddy_gid=caddy_gid,
+                        pull_image=pull_image,
                         run_command=run_command,
                     )
                 except Exception as rollback_error:
