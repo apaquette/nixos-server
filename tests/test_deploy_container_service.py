@@ -215,6 +215,7 @@ class ContainerServiceHelperTests(unittest.TestCase):
             owner_uid=self.owner_uid,
             group_gid=self.group_gid,
             caddy_gid=self.caddy_gid,
+            pull_image=lambda image: self.pulled.append(image),
             run_command=lambda command: self.commands.append(command),
         )
 
@@ -224,6 +225,10 @@ class ContainerServiceHelperTests(unittest.TestCase):
         self.assertIn(self.digest("a"), quadlet)
         self.assertIn("127.0.0.1:20001:8080", quadlet)
         self.assertIn("127.0.0.1:20001", site)
+        self.assertEqual(
+            self.pulled,
+            [first_manifest["image"], second_manifest["image"], first_manifest["image"]],
+        )
 
     def test_failed_first_activation_removes_new_service_and_route(self) -> None:
         release = "a" * 40
