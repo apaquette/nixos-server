@@ -180,12 +180,12 @@ with helpers;
 
   (assertEqual
     "Namecheap records derive from public service hostnames"
-    [ "cloud" "foundry" "immich" "jellyfin" "mc" "ntfy" "seerr" ]
+    [ "apps-origin" "cloud" "foundry" "immich" "jellyfin" "mc" "ntfy" "seerr" ]
     config.services.ddclient.domains)
 
   (assertEqual
     "local DNS records derive from enabled HTTP and direct services"
-    16
+    17
     (builtins.length config.services.dnsmasq.settings.address))
 
   (assertContains
