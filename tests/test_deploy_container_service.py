@@ -161,15 +161,15 @@ class ContainerServiceHelperTests(unittest.TestCase):
             json.loads((self.app_root / "demo" / "releases" / f"{release}.json").read_text()),
             validate_manifest("demo", manifest),
         )
-        self.assertTrue((self.quadlets / "demo.container").is_file())
+        self.assertTrue((self.quadlets / "application-demo.container").is_file())
         self.assertTrue((self.sites / "demo.caddy").is_file())
-        self.assertIn("PublishPort=127.0.0.1:20001:8080", (self.quadlets / "demo.container").read_text())
+        self.assertIn("PublishPort=127.0.0.1:20001:8080", (self.quadlets / "application-demo.container").read_text())
         self.assertIn("reverse_proxy 127.0.0.1:20001", (self.sites / "demo.caddy").read_text())
         self.assertFalse(staged.exists())
         self.assertEqual(self.pulled, [manifest["image"]])
         self.assertEqual(
             [command[1:] for command in self.commands],
-            [["daemon-reload"], ["restart", "demo.service"], ["reload", "caddy"]],
+            [["daemon-reload"], ["restart", "application-demo.service"], ["reload", "caddy"]],
         )
 
     def test_persistent_data_directory_is_prepared_for_podman_user_namespace(self) -> None:
@@ -193,7 +193,7 @@ class ContainerServiceHelperTests(unittest.TestCase):
             deploy("demo", release, **self.deploy_kwargs())
 
     def test_duplicate_host_port_is_rejected(self) -> None:
-        (self.quadlets / "other.container").write_text(
+        (self.quadlets / "application-other.container").write_text(
             "[Container]\nPublishPort=127.0.0.1:20001:8080\n",
             encoding="utf-8",
         )
@@ -225,7 +225,7 @@ class ContainerServiceHelperTests(unittest.TestCase):
         )
 
         self.assertEqual(current("demo", app_root=self.app_root), first)
-        quadlet = (self.quadlets / "demo.container").read_text(encoding="utf-8")
+        quadlet = (self.quadlets / "application-demo.container").read_text(encoding="utf-8")
         site = (self.sites / "demo.caddy").read_text(encoding="utf-8")
         self.assertIn(self.digest("a"), quadlet)
         self.assertIn("127.0.0.1:20001:8080", quadlet)
@@ -243,7 +243,7 @@ class ContainerServiceHelperTests(unittest.TestCase):
         def fail_first_restart(command: list[str]) -> None:
             nonlocal failed
             self.commands.append(command)
-            if command[1:3] == ["restart", "demo.service"] and not failed:
+            if command[1:3] == ["restart", "application-demo.service"] and not failed:
                 failed = True
                 raise DeploymentError("simulated service failure")
 
@@ -253,7 +253,7 @@ class ContainerServiceHelperTests(unittest.TestCase):
             deploy("demo", release, **options)
 
         self.assertIsNone(current("demo", app_root=self.app_root))
-        self.assertFalse((self.quadlets / "demo.container").exists())
+        self.assertFalse((self.quadlets / "application-demo.container").exists())
         self.assertFalse((self.sites / "demo.caddy").exists())
         self.assertFalse((self.app_root / "demo" / "releases" / f"{release}.json").exists())
 
@@ -267,7 +267,7 @@ class ContainerServiceHelperTests(unittest.TestCase):
         def fail_new_restart(command: list[str]) -> None:
             nonlocal failed_new_restart
             self.commands.append(command)
-            if command[1:3] == ["restart", "demo.service"] and not failed_new_restart:
+            if command[1:3] == ["restart", "application-demo.service"] and not failed_new_restart:
                 failed_new_restart = True
                 raise DeploymentError("new image failed to start")
 
@@ -277,7 +277,7 @@ class ContainerServiceHelperTests(unittest.TestCase):
             deploy("demo", second, **options)
 
         self.assertEqual(current("demo", app_root=self.app_root), first)
-        self.assertIn(self.digest("a"), (self.quadlets / "demo.container").read_text())
+        self.assertIn(self.digest("a"), (self.quadlets / "application-demo.container").read_text())
         self.assertIn("127.0.0.1:20001", (self.sites / "demo.caddy").read_text())
 
     def test_release_identifier_cannot_be_reused_for_different_metadata(self) -> None:
