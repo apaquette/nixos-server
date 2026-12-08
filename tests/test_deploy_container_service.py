@@ -14,6 +14,7 @@ from deploy_container_service import (
     _prune_releases,
     quadlet_config,
     rollback,
+    undeploy,
     service_unit_name,
     validate_manifest,
 )
@@ -234,6 +235,39 @@ class ContainerServiceHelperTests(unittest.TestCase):
         self.assertEqual(
             self.pulled,
             [first_manifest["image"], second_manifest["image"], first_manifest["image"]],
+        )
+
+    def test_undeploy_removes_service_route_but_preserves_data_and_history(self) -> None:
+        release = "a" * 40
+        manifest = self.manifest(persistent_data=True)
+        self.stage(release, manifest)
+        deploy("demo", release, **self.deploy_kwargs())
+
+        data_file = self.app_root / "demo" / "data" / "state.db"
+        data_file.write_text("persistent application state", encoding="utf-8")
+        undeploy(
+            "demo",
+            app_root=self.app_root,
+            quadlet_root=self.quadlets,
+            sites_root=self.sites,
+            owner_uid=self.owner_uid,
+            group_gid=self.group_gid,
+            caddy_gid=self.caddy_gid,
+            run_command=lambda command: self.commands.append(command),
+        )
+
+        self.assertIsNone(current("demo", app_root=self.app_root))
+        self.assertFalse((self.quadlets / "application-demo.container").exists())
+        self.assertFalse((self.sites / "demo.caddy").exists())
+        self.assertTrue(data_file.is_file())
+        self.assertTrue((self.app_root / "demo" / "releases" / f"{release}.json").is_file())
+        self.assertEqual(
+            [command[1:] for command in self.commands[-3:]],
+            [
+                ["stop", "application-demo.service"],
+                ["daemon-reload"],
+                ["reload", "caddy"],
+            ],
         )
 
     def test_failed_first_activation_removes_new_service_and_route(self) -> None:
