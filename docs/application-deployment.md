@@ -145,7 +145,8 @@ The versioned manifest and `current` link provide the deployment history. The OC
 The host runs rootful Podman through NixOS `virtualisation.podman` and the Quadlet systemd generator. Each `.container` file is converted into a systemd service.
 
 Generated services:
-- use `UserNS=auto` so container UID 0 maps to a subordinate host UID range rather than host root;
+- use `UserNS=auto` so container UIDs map to subordinate host UIDs rather than host root;
+- allocate those ranges from a dedicated non-login `containers` system account. Its separate subordinate UID/GID pool is reserved for rootful Podman and does not overlap Jenkins' rootless build ranges;
 - drop all Linux capabilities and enable `NoNewPrivileges`;
 - bind the published port only to `127.0.0.1`;
 - use systemd restart handling and configurable `MemoryMax` and `CPUQuota` limits;
