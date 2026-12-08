@@ -366,14 +366,14 @@ def _restore_previous(
     quadlet_file = quadlet_root / f"{service_unit_name(app_id)}.container"
     site_file = sites_root / f"{app_id}.caddy"
     if previous is None:
-        (app_directory / "current").unlink(missing_ok=True)
-        quadlet_file.unlink(missing_ok=True)
-        site_file.unlink(missing_ok=True)
-        run_command([SYSTEMCTL, "daemon-reload"])
         try:
             run_command([SYSTEMCTL, "stop", f"{service_unit_name(app_id)}.service"])
         except DeploymentError:
             pass
+        (app_directory / "current").unlink(missing_ok=True)
+        quadlet_file.unlink(missing_ok=True)
+        site_file.unlink(missing_ok=True)
+        run_command([SYSTEMCTL, "daemon-reload"])
         run_command([SYSTEMCTL, "reload", "caddy"])
         return
 
@@ -610,6 +610,73 @@ def rollback(
             pass
 
 
+def undeploy(
+    app_id: str,
+    *,
+    app_root: Path = APP_ROOT,
+    quadlet_root: Path = QUADLET_ROOT,
+    sites_root: Path = SITES_ROOT,
+    owner_uid: int = 0,
+    group_gid: int = 0,
+    caddy_gid: int | None = None,
+    run_command: Callable[[list[str]], None] = _run_command,
+) -> None:
+    """Stop and unregister an application while preserving its data and history."""
+    validate_app_id(app_id)
+    if caddy_gid is None:
+        caddy_gid = grp.getgrnam("caddy").gr_gid
+
+    app_directory = app_root / app_id
+    if app_directory.is_symlink():
+        raise DeploymentError("Application directory must not be a symbolic link.")
+    if not app_directory.is_dir():
+        return
+
+    lock_path = app_directory / ".deploy.lock"
+    lock_fd = os.open(
+        lock_path,
+        os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
+    try:
+        os.chown(lock_path, owner_uid, group_gid)
+        with os.fdopen(lock_fd, "r+") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            active_release = _current_release(app_directory)
+            if active_release is None:
+                return
+
+            active_manifest = _load_release(app_directory, app_id, active_release)
+            quadlet_file = quadlet_root / f"{service_unit_name(app_id)}.container"
+            site_file = sites_root / f"{app_id}.caddy"
+            if quadlet_file.is_symlink() or not quadlet_file.is_file():
+                raise DeploymentError("Managed Quadlet file is missing or invalid.")
+            if site_file.is_symlink() or not site_file.is_file():
+                raise DeploymentError("Managed Caddy site file is missing or invalid.")
+            if quadlet_file.read_text(encoding="utf-8") != quadlet_config(app_id, active_manifest):
+                raise DeploymentError("Existing Quadlet differs from the managed application definition.")
+            if site_file.read_text(encoding="utf-8") != caddy_service_config(app_id, active_manifest):
+                raise DeploymentError("Existing Caddy site differs from the managed application definition.")
+
+            _restore_previous(
+                app_id,
+                app_directory,
+                None,
+                quadlet_root=quadlet_root,
+                sites_root=sites_root,
+                owner_uid=owner_uid,
+                group_gid=group_gid,
+                caddy_gid=caddy_gid,
+                pull_image=_pull_image,
+                run_command=run_command,
+            )
+    finally:
+        try:
+            os.close(lock_fd)
+        except OSError:
+            pass
+
+
 def current(app_id: str, *, app_root: Path = APP_ROOT) -> str | None:
     validate_app_id(app_id)
     app_directory = app_root / app_id
@@ -620,7 +687,7 @@ def current(app_id: str, *, app_root: Path = APP_ROOT) -> str | None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Deploy or roll back a managed container application.")
-    parser.add_argument("operation", choices=("deploy", "rollback", "current"))
+    parser.add_argument("operation", choices=("deploy", "rollback", "current", "undeploy"))
     parser.add_argument("app_id")
     parser.add_argument("release", nargs="?")
     args = parser.parse_args(argv)
@@ -628,9 +695,13 @@ def main(argv: list[str] | None = None) -> int:
         print("Invoke this command through its restricted sudo rule.", file=sys.stderr)
         return 1
     try:
-        if args.operation == "current":
+        if args.operation in {"current", "undeploy"}:
             if args.release is not None:
-                parser.error("The current operation does not accept a release identifier.")
+                parser.error(f"The {args.operation} operation does not accept a release identifier.")
+            if args.operation == "undeploy":
+                undeploy(args.app_id)
+                print(f"Undeployed: {args.app_id}")
+                return 0
             active = current(args.app_id)
             if active:
                 print(active)
