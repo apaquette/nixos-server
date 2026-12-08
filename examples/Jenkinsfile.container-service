@@ -193,7 +193,7 @@ PY
                       --retry 12 \
                       --retry-delay 5 \
                       --retry-all-errors \
-                      "https://${APP_HOST}/" \
+                      "https://${APP_HOST}${HEALTH_PATH}" \
                       -o /dev/null
                 '''
             }
