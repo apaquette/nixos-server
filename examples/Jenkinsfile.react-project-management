@@ -72,7 +72,7 @@ pipeline {
             steps {
                 script {
                     def target = sh(
-                        script: "readlink '${APP_ROOT}/current' 2>/dev/null || true",
+                        script: 'readlink "$APP_ROOT/current" 2>/dev/null || true',
                         returnStdout: true
                     ).trim()
 
