@@ -13,6 +13,7 @@ from deploy_container_service import (
     deploy,
     quadlet_config,
     rollback,
+    service_unit_name,
     validate_manifest,
 )
 
@@ -73,6 +74,10 @@ class ContainerServiceHelperTests(unittest.TestCase):
             "pull_image": lambda image: self.pulled.append(image),
             "run_command": lambda command: self.commands.append(command),
         }
+
+    def test_service_unit_uses_a_reserved_platform_prefix(self) -> None:
+        self.assertEqual(service_unit_name("demo"), "application-demo")
+        self.assertEqual(service_unit_name("jenkins"), "application-jenkins")
 
     def test_manifest_accepts_digest_pinned_http_service(self) -> None:
         value = validate_manifest("demo", self.manifest())
