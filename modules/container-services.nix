@@ -1,7 +1,7 @@
 { config, lib, pkgs, ... }:
 
 let
-  namespace = config.server.staticSites.domain;
+  namespace = config.server.applications.domain;
   helperSource = builtins.replaceStrings
     [ "SITE_NAMESPACE = \"apps.alexpaquette.dev\"" ]
     [ "SITE_NAMESPACE = ${builtins.toJSON namespace}" ]
@@ -16,7 +16,7 @@ in
   assertions = [
     {
       assertion = namespace != null;
-      message = "Container application hosting requires server.staticSites.domain.";
+      message = "Application hosting requires server.applications.domain.";
     }
   ];
 
@@ -41,10 +41,16 @@ in
 
   systemd.tmpfiles.rules = [
     "d /var/lib/container-apps 0755 root root - -"
+    "d /var/lib/caddy/sites-enabled 0750 root caddy - -"
+    "f /var/lib/caddy/sites-enabled/_empty.caddy 0640 root caddy - -"
     "d /var/lib/container-service-deploy 0750 root jenkins-deploy - -"
     "d /var/lib/container-service-deploy/incoming 2770 jenkins jenkins-deploy - -"
     "d /etc/containers/systemd 0755 root root - -"
   ];
+
+  services.caddy.extraConfig = lib.mkAfter ''
+    import /var/lib/caddy/sites-enabled/*.caddy
+  '';
 
   environment.systemPackages = [ deployContainerService ];
 
