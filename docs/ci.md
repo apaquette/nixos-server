@@ -9,7 +9,7 @@ The workflow is defined in `.github/workflows/ci.yml` and separates evaluation, 
 | Job | Validation |
 |---|---|
 | **Flake evaluation** | Evaluates the flake outputs and both NixOS configurations without building derivations |
-| **Declarative configuration tests** | Builds the host configuration and multi-host regression checks |
+| **Declarative configuration tests** | Builds the host configuration, multi-host regression checks, and static-site deployment helper Python unit tests |
 | **Build homelab system** | Builds the production homelab system closure |
 | **Build synthetic system** | Builds the non-production synthetic system closure |
 | **Homelab VM integration test** | Boots the NixOS test VM and exercises health-check services, systemd timers, generated notification scripts, and a disposable storage mount |
@@ -31,7 +31,8 @@ nix flake check --no-build --print-build-logs
 
 nix build --no-link --print-build-logs \
   .#checks.x86_64-linux.configuration \
-  .#checks.x86_64-linux.multi-host
+  .#checks.x86_64-linux.multi-host \
+  .#checks.x86_64-linux.static-site-helper
 
 nix build --no-link --print-build-logs \
   .#nixosConfigurations.homelab.config.system.build.toplevel
