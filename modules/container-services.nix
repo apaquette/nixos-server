@@ -4,12 +4,12 @@ let
   namespace = config.server.staticSites.domain;
   helperSource = builtins.replaceStrings
     [ "SITE_NAMESPACE = \"apps.alexpaquette.dev\"" ]
-    [ "SITE_NAMESPACE = $builtins.toJSON namespace$" ]
+    [ "SITE_NAMESPACE = ${builtins.toJSON namespace}" ]
     (builtins.readFile ../scripts/deploy_container_service.py);
 
   deployContainerService = pkgs.writeScriptBin "deploy-container-service" ''
-    #!$pkgs.python3$/bin/python3
-    $helperSource$
+    #!${pkgs.python3}/bin/python3
+    ${helperSource}
   '';
 in
 {
