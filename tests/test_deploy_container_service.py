@@ -1,0 +1,293 @@
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from deploy_container_service import (
+    DeploymentError,
+    caddy_service_config,
+    current,
+    deploy,
+    quadlet_config,
+    rollback,
+    validate_manifest,
+)
+
+
+class ContainerServiceHelperTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.app_root = self.root / "apps"
+        self.incoming = self.root / "incoming"
+        self.quadlets = self.root / "quadlets"
+        self.sites = self.root / "sites"
+        self.incoming.mkdir()
+        self.app_root.mkdir()
+        self.quadlets.mkdir()
+        self.sites.mkdir()
+        self.owner_uid = os.getuid()
+        self.group_gid = os.getgid()
+        self.caddy_gid = os.getgid()
+        self.commands: list[list[str]] = []
+        self.pulled: list[str] = []
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    @staticmethod
+    def digest(letter: str) -> str:
+        return letter * 64
+
+    def manifest(self, *, host_port: int = 20001, letter: str = "a", **overrides: object) -> dict:
+        value = {
+            "hostname": "demo.apps.alexpaquette.dev",
+            "image": f"ghcr.io/apaquette/demo@sha256:{self.digest(letter)}",
+            "container_port": 8080,
+            "host_port": host_port,
+            "health_path": "/health",
+            "persistent_data": False,
+            "memory_max": "512M",
+            "cpu_quota": 100,
+        }
+        value.update(overrides)
+        return value
+
+    def stage(self, release: str, manifest: dict, app_id: str = "demo") -> Path:
+        path = self.incoming / f"{app_id}-{release}.json"
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        return path
+
+    def deploy_kwargs(self) -> dict:
+        return {
+            "app_root": self.app_root,
+            "incoming_root": self.incoming,
+            "quadlet_root": self.quadlets,
+            "sites_root": self.sites,
+            "owner_uid": self.owner_uid,
+            "group_gid": self.group_gid,
+            "caddy_gid": self.caddy_gid,
+            "pull_image": lambda image: self.pulled.append(image),
+            "run_command": lambda command: self.commands.append(command),
+        }
+
+    def test_manifest_accepts_digest_pinned_http_service(self) -> None:
+        value = validate_manifest("demo", self.manifest())
+        self.assertEqual(value["hostname"], "demo.apps.alexpaquette.dev")
+        self.assertEqual(value["container_port"], 8080)
+        self.assertEqual(value["host_port"], 20001)
+
+    def test_manifest_rejects_mutable_image_tag(self) -> None:
+        value = self.manifest()
+        value["image"] = "ghcr.io/apaquette/demo:latest"
+        with self.assertRaisesRegex(DeploymentError, "sha256 digest"):
+            validate_manifest("demo", value)
+
+    def test_manifest_rejects_hostnames_outside_the_application_namespace(self) -> None:
+        value = self.manifest(hostname="example.com")
+        with self.assertRaisesRegex(DeploymentError, "assigned namespace"):
+            validate_manifest("demo", value)
+
+    def test_manifest_rejects_caddy_injection_in_health_path(self) -> None:
+        for health_path in ("/health\nrespond 200", "/../etc/passwd", "health", "/{host}"):
+            with self.subTest(health_path=health_path):
+                value = self.manifest(health_path=health_path)
+                with self.assertRaises(DeploymentError):
+                    validate_manifest("demo", value)
+
+    def test_manifest_rejects_unsupported_fields(self) -> None:
+        with self.assertRaisesRegex(DeploymentError, "Unsupported manifest fields"):
+            validate_manifest("demo", self.manifest(arbitrary_mount="/"))
+
+    def test_manifest_rejects_invalid_ports_and_resource_limits(self) -> None:
+        for overrides in (
+            {"container_port": True},
+            {"container_port": 0},
+            {"host_port": 8080},
+            {"host_port": 30000},
+            {"memory_max": "unlimited"},
+            {"cpu_quota": 0},
+            {"cpu_quota": 401},
+            {"data_uid": 0},
+        ):
+            with self.subTest(overrides=overrides), self.assertRaises(DeploymentError):
+                validate_manifest("demo", self.manifest(**overrides))
+
+    def test_quadlet_binds_only_to_loopback_and_sets_resource_limits(self) -> None:
+        config = quadlet_config("demo", self.manifest(persistent_data=True))
+        self.assertIn("Image=ghcr.io/apaquette/demo@sha256:" + self.digest("a"), config)
+        self.assertIn("PublishPort=127.0.0.1:20001:8080", config)
+        self.assertIn("Pull=never", config)
+        self.assertIn("NoNewPrivileges=true", config)
+        self.assertIn("DropCapability=ALL", config)
+        self.assertIn("/var/lib/container-apps/demo/data:/data", config)
+        self.assertIn("MemoryMax=512M", config)
+        self.assertIn("CPUQuota=100%", config)
+        self.assertIn("Restart=always", config)
+
+    def test_caddy_config_uses_proxy_and_active_health_check(self) -> None:
+        config = caddy_service_config("demo", self.manifest())
+        self.assertIn("demo.apps.alexpaquette.dev {", config)
+        self.assertIn("reverse_proxy 127.0.0.1:20001", config)
+        self.assertIn("health_uri /health", config)
+        self.assertIn("health_interval 15s", config)
+
+    def test_caddy_config_omits_health_checks_when_not_configured(self) -> None:
+        config = caddy_service_config("demo", self.manifest(health_path=None))
+        self.assertIn("reverse_proxy 127.0.0.1:20001", config)
+        self.assertNotIn("health_uri", config)
+
+    def test_deploy_pulls_image_writes_quadlet_and_registers_caddy_route(self) -> None:
+        release = "a" * 40
+        manifest = self.manifest()
+        staged = self.stage(release, manifest)
+        deploy("demo", release, **self.deploy_kwargs())
+
+        self.assertEqual(current("demo", app_root=self.app_root), release)
+        self.assertEqual(
+            (self.app_root / "demo" / "current").readlink().as_posix(),
+            f"releases/{release}.json",
+        )
+        self.assertEqual(
+            json.loads((self.app_root / "demo" / "releases" / f"{release}.json").read_text()),
+            validate_manifest("demo", manifest),
+        )
+        self.assertTrue((self.quadlets / "demo.container").is_file())
+        self.assertTrue((self.sites / "demo.caddy").is_file())
+        self.assertIn("PublishPort=127.0.0.1:20001:8080", (self.quadlets / "demo.container").read_text())
+        self.assertIn("reverse_proxy 127.0.0.1:20001", (self.sites / "demo.caddy").read_text())
+        self.assertFalse(staged.exists())
+        self.assertEqual(self.pulled, [manifest["image"]])
+        self.assertEqual(
+            [command[1:] for command in self.commands],
+            [["daemon-reload"], ["restart", "demo.service"], ["reload", "caddy"]],
+        )
+
+    def test_persistent_data_directory_uses_declared_container_uid_and_gid(self) -> None:
+        release = "a" * 40
+        manifest = self.manifest(
+            persistent_data=True,
+            data_uid=self.owner_uid,
+            data_gid=self.group_gid,
+        )
+        self.stage(release, manifest)
+        deploy("demo", release, **self.deploy_kwargs())
+
+        data_directory = self.app_root / "demo" / "data"
+        self.assertTrue(data_directory.is_dir())
+        self.assertEqual(data_directory.stat().st_uid, self.owner_uid)
+        self.assertEqual(data_directory.stat().st_gid, self.group_gid)
+        self.assertEqual(data_directory.stat().st_mode & 0o777, 0o750)
+
+    def test_manifest_symlinks_are_rejected(self) -> None:
+        release = "a" * 40
+        target = self.root / "outside.json"
+        target.write_text(json.dumps(self.manifest()), encoding="utf-8")
+        (self.incoming / f"demo-{release}.json").symlink_to(target)
+        with self.assertRaises((DeploymentError, OSError)):
+            deploy("demo", release, **self.deploy_kwargs())
+
+    def test_duplicate_host_port_is_rejected(self) -> None:
+        (self.quadlets / "other.container").write_text(
+            "[Container]\nPublishPort=127.0.0.1:20001:8080\n",
+            encoding="utf-8",
+        )
+        release = "a" * 40
+        self.stage(release, self.manifest())
+        with self.assertRaisesRegex(DeploymentError, "already assigned"):
+            deploy("demo", release, **self.deploy_kwargs())
+
+    def test_update_and_rollback_restore_previous_image_and_route(self) -> None:
+        first, second = "a" * 40, "b" * 40
+        first_manifest = self.manifest(host_port=20001, letter="a")
+        second_manifest = self.manifest(host_port=20002, letter="b")
+        self.stage(first, first_manifest)
+        deploy("demo", first, **self.deploy_kwargs())
+        self.stage(second, second_manifest)
+        deploy("demo", second, **self.deploy_kwargs())
+
+        rollback(
+            "demo",
+            first,
+            app_root=self.app_root,
+            quadlet_root=self.quadlets,
+            sites_root=self.sites,
+            owner_uid=self.owner_uid,
+            group_gid=self.group_gid,
+            caddy_gid=self.caddy_gid,
+            run_command=lambda command: self.commands.append(command),
+        )
+
+        self.assertEqual(current("demo", app_root=self.app_root), first)
+        quadlet = (self.quadlets / "demo.container").read_text(encoding="utf-8")
+        site = (self.sites / "demo.caddy").read_text(encoding="utf-8")
+        self.assertIn(self.digest("a"), quadlet)
+        self.assertIn("127.0.0.1:20001:8080", quadlet)
+        self.assertIn("127.0.0.1:20001", site)
+
+    def test_failed_first_activation_removes_new_service_and_route(self) -> None:
+        release = "a" * 40
+        self.stage(release, self.manifest())
+        failed = False
+
+        def fail_first_restart(command: list[str]) -> None:
+            nonlocal failed
+            self.commands.append(command)
+            if command[1:3] == ["restart", "demo.service"] and not failed:
+                failed = True
+                raise DeploymentError("simulated service failure")
+
+        options = self.deploy_kwargs()
+        options["run_command"] = fail_first_restart
+        with self.assertRaisesRegex(DeploymentError, "simulated service failure"):
+            deploy("demo", release, **options)
+
+        self.assertIsNone(current("demo", app_root=self.app_root))
+        self.assertFalse((self.quadlets / "demo.container").exists())
+        self.assertFalse((self.sites / "demo.caddy").exists())
+        self.assertFalse((self.app_root / "demo" / "releases" / f"{release}.json").exists())
+
+    def test_failed_update_restores_previous_working_release(self) -> None:
+        first, second = "a" * 40, "b" * 40
+        self.stage(first, self.manifest(host_port=20001, letter="a"))
+        deploy("demo", first, **self.deploy_kwargs())
+        self.stage(second, self.manifest(host_port=20002, letter="b"))
+        failed_new_restart = False
+
+        def fail_new_restart(command: list[str]) -> None:
+            nonlocal failed_new_restart
+            self.commands.append(command)
+            if command[1:3] == ["restart", "demo.service"] and not failed_new_restart:
+                failed_new_restart = True
+                raise DeploymentError("new image failed to start")
+
+        options = self.deploy_kwargs()
+        options["run_command"] = fail_new_restart
+        with self.assertRaisesRegex(DeploymentError, "new image failed to start"):
+            deploy("demo", second, **options)
+
+        self.assertEqual(current("demo", app_root=self.app_root), first)
+        self.assertIn(self.digest("a"), (self.quadlets / "demo.container").read_text())
+        self.assertIn("127.0.0.1:20001", (self.sites / "demo.caddy").read_text())
+
+    def test_release_identifier_cannot_be_reused_for_different_metadata(self) -> None:
+        release = "a" * 40
+        self.stage(release, self.manifest())
+        deploy("demo", release, **self.deploy_kwargs())
+        self.stage(release, self.manifest(host_port=20002))
+        with self.assertRaisesRegex(DeploymentError, "different deployment metadata"):
+            deploy("demo", release, **self.deploy_kwargs())
+
+    def test_managed_application_directory_symlink_is_rejected(self) -> None:
+        release = "a" * 40
+        self.stage(release, self.manifest())
+        (self.app_root / "demo").symlink_to(self.root)
+        with self.assertRaisesRegex(DeploymentError, "symbolic link"):
+            deploy("demo", release, **self.deploy_kwargs())
+
+
+if __name__ == "__main__":
+    unittest.main()
