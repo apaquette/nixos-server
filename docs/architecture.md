@@ -98,20 +98,17 @@ Internal service names resolve to the host on the local network, while Caddy han
 
 ### Application deployment platform
 
-The homelab provides two Jenkins-managed application deployment backends beneath the shared `apps.alexpaquette.dev` namespace.
+Every user application, including static frontends, is delivered as an OCI image. NixOS provisions Podman, the Quadlet systemd generator, generic application storage, the runtime Caddy import directory, and a restricted deployment helper once. Jenkins builds images with rootless Podman, pushes them to a registry, and deploys immutable image digests through that helper.
 
-**Static sites** are built by Jenkins and published as versioned files under `/srv/www/apps`. Caddy serves these files directly. The `publish-static-site` helper validates archives, creates immutable release directories, switches the `current` symlink atomically, and registers a fixed Caddy file-server site when an application is first deployed. No production Node.js server is required.
+Rootful Podman runs each application as a systemd-managed Quadlet service. The helper writes a deployment-specific `.container` definition and a Caddy reverse-proxy snippet outside the Nix store. Each application listens on a unique host port bound only to loopback; host Caddy provides TLS termination and reverse-proxies requests to that port.
 
-**Container services** are built and pushed by Jenkins using rootless Podman. Each release is pinned to an OCI image digest. The restricted `deploy-container-service` helper pulls that exact image using rootful Podman, generates a Quadlet `.container` definition, and asks systemd to manage the application service. Caddy reverse-proxies the application's unique loopback-only host port and can perform active health checks. Rootful Quadlet services use an automatic user namespace, dropped Linux capabilities, restart handling, and configurable CPU/memory limits. Optional persistent data is mounted at `/data`; application secrets are read from a separately provisioned root-owned environment file.
+Static frontend images use a multi-stage build. A build stage produces the static assets, and the final image contains a lightweight Caddy server configured for static file serving and client-side route fallback. Server-side images contain their own runtime and application process. From the host platform's perspective, both are ordinary HTTP containers with the same image-pull, lifecycle, health-check, and rollback contract.
 
-NixOS provisions the two deployment backends once, including staging areas, permissions, Podman, the Quadlet systemd generator, Caddy's runtime import directory, and narrowly scoped deployment helpers. Deployed application hostnames, images, Quadlet files, and Caddy snippets are mutable runtime state outside the Nix store. Adding or updating an application does not require application-specific NixOS configuration or a host rebuild.
+Jenkins builds as an unprivileged account with its own subordinate UID/GID range. It cannot access the rootful Podman socket or write Quadlet files, Caddy configuration, release metadata, application data, or secrets directly. Its only privileged operation is invoking the named deployment helper. The Jenkins systemd sandbox is relaxed in specific areas required for rootless user namespaces and delegated cgroups, so only trusted repositories and reviewed production branches should be allowed to deploy.
 
-Jenkins remains LAN-only. Its build account uses rootless Podman with a separate subordinate UID/GID range. It cannot access the rootful Podman socket or write runtime configuration directly; its only privileged action is invoking a named deployment helper. The Jenkins systemd sandbox is relaxed in specific areas required for rootless user namespaces and delegated cgroups, so only trusted repositories and reviewed production branches should be allowed to deploy.
+The application namespace is `apps.alexpaquette.dev`. A Namecheap `apps-origin` A + Dynamic DNS record supplies the changing public IPv4 address. The nested `*.apps` CNAME remains a manual prerequisite until Namecheap support is validated. dnsmasq maps the application namespace to the homelab LAN address for local access.
 
-Application hostnames live beneath `apps.alexpaquette.dev`. A Namecheap `apps-origin` A + Dynamic DNS record supplies the changing public IPv4 address. The nested `*.apps` CNAME remains a manual prerequisite until Namecheap support is validated. dnsmasq maps the application namespace to the homelab LAN address, avoiding reliance on NAT reflection for local access.
-
-The container backend initially supports one HTTP container, one Caddy hostname, one reserved loopback port, an optional `/data` volume, and an optional environment file per application. It does not currently implement multi-container stacks, arbitrary TCP/UDP ingress, database provisioning, automatic persistent-data backups, or secret rotation. See [Application Deployment Platform](static-application-hosting.md) for the full contract and operational limitations.
-
+The initial contract supports one Linux OCI image, one HTTP listener, one Caddy hostname, one reserved loopback port, one optional `/data` volume, and one optional environment file per application. It does not currently implement multi-container stacks, arbitrary TCP/UDP ingress, database provisioning, automatic persistent-data backups, or secret rotation. See [Application Deployment Platform](application-deployment.md) for the full contract and operational limitations.
 ### Caddy
 
 Caddy is the single reverse-proxy entry point for HTTP services.
@@ -144,7 +141,7 @@ Representative service groups include:
 | File and media   | Nextcloud, Immich, Jellyfin                  |
 | Media automation | Sonarr, Radarr, Prowlarr, qBittorrent, Seerr |
 | Development      | Jenkins                                      |
-| Application workloads | Caddy-hosted static sites and Podman/Quadlet OCI services | Jenkins deployment platform |
+| Application workloads | Static frontend and server-side OCI images managed by Podman/Quadlet | Jenkins deployment platform |
 | Monitoring       | Beszel, Uptime Kuma, ntfy, Cockpit, Homepage |
 | Game hosting     | Minecraft                                    |
 
