@@ -7,6 +7,19 @@ let
   assertions = [
     {
       assertion =
+        !testHost.server.staticSites.enable
+        && testHost.server.staticSites.domain == null
+        && !(builtins.elem
+          "d /srv/www/apps 0755 root root - -"
+          testHost.systemd.tmpfiles.rules)
+        && !(lib.hasInfix
+          "import /var/lib/caddy/sites-enabled/*.caddy"
+          (testHost.services.caddy.extraConfig or ""));
+      message = "Static application hosting must remain absent from hosts that do not import the capability module.";
+    }
+
+    {
+      assertion =
         builtins.isString production.system.build.toplevel.drvPath
         && builtins.isString testHost.system.build.toplevel.drvPath;
       message = "Both host configurations must evaluate to NixOS system derivations.";
