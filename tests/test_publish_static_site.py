@@ -231,18 +231,29 @@ class StaticSiteHelperTests(unittest.TestCase):
 
     def test_current_symlink_rejects_targets_outside_release_directory(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            app_directory = Path(temporary) / "demo"
-            app_directory.mkdir()
+            root = Path(temporary)
+            app_root, incoming, sites = root / "apps", root / "incoming", root / "sites"
+            app_directory = app_root / "demo"
+            (app_directory / "releases").mkdir(parents=True)
+            incoming.mkdir()
+            sites.mkdir()
+            commit = "a" * 40
+            self.make_archive(incoming / f"demo-{commit}.tar.gz", {"index.html": b"content"})
             (app_directory / "current").symlink_to("/etc")
+
             with self.assertRaisesRegex(DeploymentError, "managed release"):
                 deploy(
-                    "demo", "a" * 40,
-                    app_root=Path(temporary) / "apps",
-                    incoming_root=Path(temporary) / "incoming",
-                    sites_root=Path(temporary) / "sites",
-                    owner_uid=os.getuid(), content_gid=os.getgid(),
+                    "demo", commit,
+                    app_root=app_root,
+                    incoming_root=incoming,
+                    sites_root=sites,
+                    owner_uid=os.getuid(),
+                    content_gid=os.getgid(),
                     reload_caddy=lambda: None,
                 )
+
+            self.assertEqual(os.readlink(app_directory / "current"), "/etc")
+            self.assertFalse((sites / "demo.caddy").exists())
 
 if __name__ == "__main__":
     unittest.main()

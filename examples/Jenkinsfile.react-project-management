@@ -104,9 +104,11 @@ pipeline {
 
         stage('Deploy') {
             steps {
+                script {
+                    env.DEPLOY_ATTEMPTED = 'true'
+                }
                 sh '''
                     set -eu
-                    env.DEPLOY_ATTEMPTED = 'true'
                     sudo -n "${DEPLOY_HELPER}" deploy "${APP_ID}" "${RELEASE_COMMIT}"
                 '''
             }
@@ -125,7 +127,15 @@ pipeline {
                       --retry-delay 5 \
                       --retry-all-errors \
                       "https://${APP_HOST}/" \
-                      >/dev/null
+                      -o /dev/null
+
+                    curl \
+                      --fail \
+                      --silent \
+                      --show-error \
+                      --location \
+                      "https://${APP_HOST}/__deployment_route_check" \
+                      -o /dev/null
                 '''
             }
         }
