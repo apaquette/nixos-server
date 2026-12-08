@@ -26,6 +26,7 @@ with helpers;
   (assertEqual
     "Namecheap DDNS host labels"
     [
+      "apps-origin"
       "cloud"
       "foundry"
       "immich"
