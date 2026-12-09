@@ -2,14 +2,11 @@
 
 let
   namespace = config.server.applications.domain;
-  helperSource = builtins.replaceStrings
-    [ "SITE_NAMESPACE = \"apps.alexpaquette.dev\"" ]
-    [ "SITE_NAMESPACE = ${builtins.toJSON namespace}" ]
-    (builtins.readFile ../scripts/deploy_container_service.py);
 
   deployContainerService = pkgs.writeScriptBin "deploy-container-service" ''
-    #!${pkgs.python3}/bin/python3
-    ${helperSource}
+    #!${pkgs.runtimeShell}
+    export SITE_NAMESPACE=${lib.escapeShellArg namespace}
+    exec ${pkgs.python3}/bin/python ${../scripts/deploy_container_service.py} "$@"
   '';
 in
 {
@@ -31,6 +28,7 @@ in
   virtualisation.podman.enable = true;
 
   # Jenkins can write only deployment manifests to its staging directory.
+  users.groups.jenkins-deploy = { };
   users.users.jenkins.extraGroups = [ "jenkins-deploy" ];
 
   # Rootful Podman --userns=auto allocates unique UID/GID ranges from the
