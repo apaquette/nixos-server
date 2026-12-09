@@ -52,7 +52,7 @@ in
         && config.users.groups.jenkins-agent.gid == 398
         && config.users.users.jenkins-agent.group == "jenkins-agent"
         && config.users.users.jenkins-agent.home == agentStateDirectory
-        && config.users.users.jenkins-agent.createHome
+        && !config.users.users.jenkins-agent.createHome
         && config.users.users.jenkins-agent.linger;
       message = "The dedicated Jenkins build agent must use its own persistent system account and runtime directory";
     }
