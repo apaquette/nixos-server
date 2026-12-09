@@ -90,7 +90,7 @@ Core infrastructure services remain managed as native NixOS services where pract
 | qBittorrent | Download client                        | NixOS      |
 | Seerr       | Media request management               | NixOS      |
 | Minecraft   | Game server                            | NixOS      |
-| Jenkins     | CI/CD server                           | NixOS      |
+| Jenkins     | Controller and isolated OCI build agent | NixOS      |
 | Beszel      | Host monitoring                        | NixOS      |
 | ntfy        | Notification service                   | NixOS      |
 | Uptime Kuma | Service availability monitoring        | NixOS      |
