@@ -19,6 +19,7 @@ This project focuses on infrastructure engineering rather than simply hosting ap
 * **Internal and external service isolation** — Caddy provides reverse-proxy and TLS termination, with separate public and LAN-only service exposure and dnsmasq providing local service discovery.
 * **Infrastructure testing** — Declarative assertions and NixOS VM tests verify service configuration, dependencies, storage, networking, secrets, monitoring, and backup invariants before production activation.
 * **OCI application deployment** — Jenkins builds and publishes digest-pinned OCI images with rootless Podman; rootful Podman and systemd Quadlet manage every user application, including static frontends, behind host-level Caddy ingress.
+* **Jenkins controller/agent separation** — The controller retains its default systemd sandbox while a dedicated, least-privilege build agent runs rootless Podman and holds the narrowly scoped application-deployment permission.
 * **Explicit state boundaries** — Declarative configuration is kept separate from mutable application state, allowing services to be rebuilt or reconfigured without treating persistent data as disposable.
 
 
