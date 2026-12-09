@@ -80,7 +80,7 @@ Example files:
 - [Container build context exclusions](../examples/dockerignore.react-project-management)
 - [Generic Jenkins pipeline](../examples/Jenkinsfile.container-service)
 
-Copy these example files into the React application repository as `Dockerfile`, `Caddyfile`, `.dockerignore`, and `Jenkinsfile`, respectively. Update the registry repository and host-port values in the Jenkinsfile before enabling deployment.
+Copy these example files into the React application repository as `Dockerfile`, `Caddyfile`, `.dockerignore`, and `Jenkinsfile`, respectively. Update `APP_ID`, `IMAGE_REPOSITORY`, `HOST_PORT`, and any health-check settings in the Jenkinsfile before enabling deployment. Set `SMOKE_TEST_PATH` to a client-side route (for example, `/__deployment_route_check`) to verify the SPA fallback in addition to the root health check.
 
 The final runtime image contains Caddy and the generated site only. Node.js is used during the image build and is not part of the production image.
 
@@ -94,7 +94,7 @@ A generic pipeline example is provided in [Jenkinsfile.container-service](../exa
 
 ## Deployment manifest
 
-The deployment helper accepts a strict JSON contract. Unknown fields are rejected; the manifest cannot supply raw Quadlet settings, Caddy directives, arbitrary bind mounts, or a hostname outside the configured application namespace.
+The deployment helper accepts a strict five-field JSON contract. Unknown fields are rejected; the manifest cannot supply a hostname, raw Quadlet settings, Caddy directives, arbitrary bind mounts, or unsupported runtime features. The helper derives the hostname from the application ID and configured namespace.
 
 Example:
 
