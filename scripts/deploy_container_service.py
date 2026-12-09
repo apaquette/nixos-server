@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import fcntl
 import grp
 import hashlib
@@ -15,7 +16,7 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterator
 
 APP_ROOT = Path("/var/lib/container-apps")
 INCOMING_ROOT = Path("/var/lib/container-service-deploy/incoming")
@@ -239,6 +240,24 @@ def _atomic_write(
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+@contextmanager
+def _application_lock(
+    app_directory: Path,
+    *,
+    owner_uid: int,
+    group_gid: int,
+) -> Iterator[None]:
+    descriptor = os.open(
+        app_directory / ".deploy.lock",
+        os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
+    with os.fdopen(descriptor, "r+") as lock:
+        os.fchown(lock.fileno(), owner_uid, group_gid)
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
 
 
 def _current_release(app_directory: Path) -> str | None:
@@ -489,76 +508,66 @@ def deploy(
     _ensure_directory(app_directory, owner_uid, group_gid, 0o750)
     _ensure_directory(releases_directory, owner_uid, group_gid, 0o750)
 
-    lock_path = app_directory / ".deploy.lock"
-    lock_fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
-    try:
-        os.chown(lock_path, owner_uid, group_gid)
-        with os.fdopen(lock_fd, "r+") as lock:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-            previous = _current_release(app_directory)
+    with _application_lock(app_directory, owner_uid=owner_uid, group_gid=group_gid):
+        previous = _current_release(app_directory)
 
-            if previous is None and (quadlet_file.exists() or site_file.exists()):
-                raise DeploymentError("An unmanaged Quadlet or Caddy site already uses this application identifier.")
-            if previous is not None:
-                old_manifest = _load_release(app_directory, app_id, previous)
-                if quadlet_file.is_symlink() or not quadlet_file.is_file():
-                    raise DeploymentError("Managed Quadlet file is missing or invalid.")
-                if site_file.is_symlink() or not site_file.is_file():
-                    raise DeploymentError("Managed Caddy site file is missing or invalid.")
-                if quadlet_file.read_text(encoding="utf-8") != quadlet_config(app_id, old_manifest):
-                    raise DeploymentError("Existing Quadlet differs from the managed application definition.")
-                if site_file.read_text(encoding="utf-8") != caddy_service_config(app_id, old_manifest):
-                    raise DeploymentError("Existing Caddy site differs from the managed application definition.")
+        if previous is None and (quadlet_file.exists() or site_file.exists()):
+            raise DeploymentError("An unmanaged Quadlet or Caddy site already uses this application identifier.")
+        if previous is not None:
+            old_manifest = _load_release(app_directory, app_id, previous)
+            if quadlet_file.is_symlink() or not quadlet_file.is_file():
+                raise DeploymentError("Managed Quadlet file is missing or invalid.")
+            if site_file.is_symlink() or not site_file.is_file():
+                raise DeploymentError("Managed Caddy site file is missing or invalid.")
+            if quadlet_file.read_text(encoding="utf-8") != quadlet_config(app_id, old_manifest):
+                raise DeploymentError("Existing Quadlet differs from the managed application definition.")
+            if site_file.read_text(encoding="utf-8") != caddy_service_config(app_id, old_manifest):
+                raise DeploymentError("Existing Caddy site differs from the managed application definition.")
 
-            _check_host_port(app_id, manifest["host_port"], quadlet_root)
-            release_file = releases_directory / f"{release}.json"
-            # Keep the exact manifest bytes so the release ID remains the
-            # SHA-256 of the immutable record used for deployment and rollback.
-            serialized = manifest_content.decode("utf-8")
-            release_file_created = not release_file.exists()
-            if not release_file_created:
-                if release_file.is_symlink() or release_file.read_text(encoding="utf-8") != serialized:
-                    raise DeploymentError("Release identifier already exists with different deployment metadata.")
+        _check_host_port(app_id, manifest["host_port"], quadlet_root)
+        release_file = releases_directory / f"{release}.json"
+        # Keep the exact manifest bytes so the release ID remains the
+        # SHA-256 of the immutable record used for deployment and rollback.
+        serialized = manifest_content.decode("utf-8")
+        release_file_created = not release_file.exists()
+        if not release_file_created:
+            if release_file.is_symlink() or release_file.read_text(encoding="utf-8") != serialized:
+                raise DeploymentError("Release identifier already exists with different deployment metadata.")
 
-            # Pull before recording the release. A registry failure must not
-            # leave an inactive manifest in the release history.
-            pull_image(manifest["image"])
-            if release_file_created:
-                _atomic_write(
-                    release_file,
-                    serialized,
-                    owner_uid=owner_uid,
-                    group_gid=group_gid,
-                    mode=0o640,
-                )
+        # Pull before recording the release. A registry failure must not
+        # leave an inactive manifest in the release history.
+        pull_image(manifest["image"])
+        if release_file_created:
+            _atomic_write(
+                release_file,
+                serialized,
+                owner_uid=owner_uid,
+                group_gid=group_gid,
+                mode=0o640,
+            )
 
-            try:
-                _activate_release(
-                    app_id,
-                    release,
-                    manifest,
-                    previous,
-                    app_directory=app_directory,
-                    quadlet_root=quadlet_root,
-                    sites_root=sites_root,
-                    owner_uid=owner_uid,
-                    group_gid=group_gid,
-                    caddy_gid=caddy_gid,
-                    pull_image=pull_image,
-                    run_command=run_command,
-                )
-            except DeploymentError as error:
-                if release_file_created and not isinstance(error, DeploymentRecoveryError):
-                    release_file.unlink(missing_ok=True)
-                raise
-
-            manifest_path.unlink(missing_ok=True)
-            _prune_releases(releases_directory, release, previous)
-    finally:
         try:
-            os.close(lock_fd)
-        except OSError:
-            pass
+            _activate_release(
+                app_id,
+                release,
+                manifest,
+                previous,
+                app_directory=app_directory,
+                quadlet_root=quadlet_root,
+                sites_root=sites_root,
+                owner_uid=owner_uid,
+                group_gid=group_gid,
+                caddy_gid=caddy_gid,
+                pull_image=pull_image,
+                run_command=run_command,
+            )
+        except DeploymentError as error:
+            if release_file_created and not isinstance(error, DeploymentRecoveryError):
+                release_file.unlink(missing_ok=True)
+            raise
+
+        manifest_path.unlink(missing_ok=True)
+        _prune_releases(releases_directory, release, previous)
 
 
 def rollback(
@@ -613,7 +622,26 @@ def rollback(
         try:
             os.close(lock_fd)
         except OSError:
-            pass
+            pass    with _application_lock(app_directory, owner_uid=owner_uid, group_gid=group_gid):
+        previous = _current_release(app_directory)
+        if previous is None:
+            raise DeploymentError(f"Application has no active release: {app_id}")
+        target_manifest = _load_release(app_directory, app_id, release)
+        pull_image(target_manifest["image"])
+        _activate_release(
+            app_id,
+            release,
+            target_manifest,
+            previous,
+            app_directory=app_directory,
+            quadlet_root=quadlet_root,
+            sites_root=sites_root,
+            owner_uid=owner_uid,
+            group_gid=group_gid,
+            caddy_gid=caddy_gid,
+            pull_image=pull_image,
+            run_command=run_command,
+        )
 
 
 def undeploy(
@@ -638,37 +666,42 @@ def undeploy(
     if not app_directory.is_dir():
         return
 
-    lock_path = app_directory / ".deploy.lock"
-    lock_fd = os.open(
-        lock_path,
-        os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
-        0o600,
-    )
-    try:
-        os.chown(lock_path, owner_uid, group_gid)
-        with os.fdopen(lock_fd, "r+") as lock:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-            active_release = _current_release(app_directory)
-            if active_release is None:
-                return
+    with _application_lock(app_directory, owner_uid=owner_uid, group_gid=group_gid):
+        active_release = _current_release(app_directory)
+        if active_release is None:
+            return
 
-            active_manifest = _load_release(app_directory, app_id, active_release)
-            quadlet_file = quadlet_root / f"{service_unit_name(app_id)}.container"
-            site_file = sites_root / f"{app_id}.caddy"
-            if quadlet_file.is_symlink() or not quadlet_file.is_file():
-                raise DeploymentError("Managed Quadlet file is missing or invalid.")
-            if site_file.is_symlink() or not site_file.is_file():
-                raise DeploymentError("Managed Caddy site file is missing or invalid.")
-            if quadlet_file.read_text(encoding="utf-8") != quadlet_config(app_id, active_manifest):
-                raise DeploymentError("Existing Quadlet differs from the managed application definition.")
-            if site_file.read_text(encoding="utf-8") != caddy_service_config(app_id, active_manifest):
-                raise DeploymentError("Existing Caddy site differs from the managed application definition.")
+        active_manifest = _load_release(app_directory, app_id, active_release)
+        quadlet_file = quadlet_root / f"{service_unit_name(app_id)}.container"
+        site_file = sites_root / f"{app_id}.caddy"
+        if quadlet_file.is_symlink() or not quadlet_file.is_file():
+            raise DeploymentError("Managed Quadlet file is missing or invalid.")
+        if site_file.is_symlink() or not site_file.is_file():
+            raise DeploymentError("Managed Caddy site file is missing or invalid.")
+        if quadlet_file.read_text(encoding="utf-8") != quadlet_config(app_id, active_manifest):
+            raise DeploymentError("Existing Quadlet differs from the managed application definition.")
+        if site_file.read_text(encoding="utf-8") != caddy_service_config(app_id, active_manifest):
+            raise DeploymentError("Existing Caddy site differs from the managed application definition.")
 
+        try:
+            _restore_previous(
+                app_id,
+                app_directory,
+                None,
+                quadlet_root=quadlet_root,
+                sites_root=sites_root,
+                owner_uid=owner_uid,
+                group_gid=group_gid,
+                caddy_gid=caddy_gid,
+                pull_image=_pull_image,
+                run_command=run_command,
+            )
+        except Exception as error:
             try:
                 _restore_previous(
                     app_id,
                     app_directory,
-                    None,
+                    active_release,
                     quadlet_root=quadlet_root,
                     sites_root=sites_root,
                     owner_uid=owner_uid,
@@ -677,30 +710,11 @@ def undeploy(
                     pull_image=_pull_image,
                     run_command=run_command,
                 )
-            except Exception as error:
-                try:
-                    _restore_previous(
-                        app_id,
-                        app_directory,
-                        active_release,
-                        quadlet_root=quadlet_root,
-                        sites_root=sites_root,
-                        owner_uid=owner_uid,
-                        group_gid=group_gid,
-                        caddy_gid=caddy_gid,
-                        pull_image=_pull_image,
-                        run_command=run_command,
-                    )
-                except Exception as recovery_error:
-                    raise DeploymentRecoveryError(
-                        f"{error}; restoring the application also failed: {recovery_error}"
-                    ) from error
-                raise DeploymentError(f"{error}; the previous deployment was restored.") from error
-    finally:
-        try:
-            os.close(lock_fd)
-        except OSError:
-            pass
+            except Exception as recovery_error:
+                raise DeploymentRecoveryError(
+                    f"{error}; restoring the application also failed: {recovery_error}"
+                ) from error
+            raise DeploymentError(f"{error}; the previous deployment was restored.") from error
 
 
 def current(app_id: str, *, app_root: Path = APP_ROOT) -> str | None:
