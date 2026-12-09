@@ -151,13 +151,16 @@ in
 
     {
       assertion = builtins.elem "jenkins.service" agent.requires
-        && builtins.elem "sops-nix.service" agent.requires
         && builtins.elem "user-runtime-dir@398.service" agent.requires
+        && !(builtins.elem "sops-nix.service" agent.requires)
+        && !(builtins.elem "sops-install-secrets.service" agent.requires)
+        && !(builtins.elem "sops-nix.service" agent.after)
+        && !(builtins.elem "sops-install-secrets.service" agent.after)
         && agent.unitConfig.ConditionFileNotEmpty == agentSecretPath
         && agent.serviceConfig.LoadCredential == [
           "agent-secret:${agentSecretPath}"
         ];
-      message = "The inbound agent must wait for Jenkins, SOPS, its runtime directory, and a provisioned secret";
+      message = "The inbound agent must depend on Jenkins and its runtime directory, and gate startup on the SOPS-provisioned secret without requiring a nonexistent SOPS service";
     }
 
     {
