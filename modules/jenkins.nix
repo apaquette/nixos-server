@@ -145,8 +145,6 @@ in
 
       Restart = "always";
       RestartSec = "5s";
-      UMask = "0027";
-
       # Rootless Podman requires user namespaces, delegated cgroups, mapping
       # helpers, AF_NETLINK, and narrowly scoped access to /dev/net/tun.
       PrivateUsers = lib.mkForce false;
@@ -203,7 +201,9 @@ in
       ProtectKernelTunables = true;
       RemoveIPC = true;
       RestrictRealtime = true;
-      RestrictSUIDSGID = true;
+      # Rootless Podman image extraction uses filesystem syscalls that this
+      # seccomp restriction can block (including openat2).
+      RestrictSUIDSGID = lib.mkForce false;
       SystemCallArchitectures = "native";
     };
   };

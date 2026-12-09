@@ -126,7 +126,8 @@ in
     }
 
     {
-      assertion = agent.serviceConfig.PrivateUsers == false
+      assertion = agent.serviceConfig.RestrictSUIDSGID == false
+        && agent.serviceConfig.PrivateUsers == false
         && agent.serviceConfig.RestrictNamespaces == false
         && agent.serviceConfig.NoNewPrivileges == false
         && agent.serviceConfig.ProtectControlGroups == false
