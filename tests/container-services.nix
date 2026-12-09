@@ -110,10 +110,10 @@ with helpers;
   (assertEqual
     "Jenkins deployment launcher delegates execution to the system manager"
     true
-    (lib.hasInfix '"--system"' deploymentLauncher
-      && lib.hasInfix '"--wait"' deploymentLauncher
-      && lib.hasInfix '"--pipe"' deploymentLauncher
-      && lib.hasInfix '"--collect"' deploymentLauncher))
+    (lib.hasInfix "\"--system\"" deploymentLauncher
+      && lib.hasInfix "\"--wait\"" deploymentLauncher
+      && lib.hasInfix "\"--pipe\"" deploymentLauncher
+      && lib.hasInfix "\"--collect\"" deploymentLauncher))
 
   (assertEqual
     "Jenkins receives only the named container deployment helper"
