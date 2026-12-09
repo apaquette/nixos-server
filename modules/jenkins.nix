@@ -18,6 +18,10 @@ in
     listenAddress = "127.0.0.1";
     port = 8082;
 
+    # Jenkins needs Git on the controller to retrieve Pipeline definitions from SCM.
+    # Application checkout and all build tools remain on the dedicated agent.
+    packages = [ pkgs.git ];
+
     # Keep plugin lifecycle under the existing operator-managed workflow.
     plugins = null;
   };

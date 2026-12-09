@@ -71,8 +71,8 @@ A successful Actions workflow is not itself a deployment. CI evaluates and build
 
 The Jenkins controller and build executor run as separate operating-system accounts on the homelab:
 
-- `jenkins` runs the controller, web UI, scheduling, plugins, and credentials. It has no rootless Podman toolchain, subordinate UID/GID range, deployment staging-group membership, or permission to invoke the deployment helper.
-- `jenkins-agent` runs the static `homelab-podman` inbound agent. It owns the build workspace, rootless Podman storage, subordinate UID/GID range, deployment manifest staging, and the narrowly scoped deployment-helper permission.
+- `jenkins` runs the controller, web UI, scheduling, plugins, and credentials. It has Git for controller-side SCM operations, including retrieving Pipeline definitions, but no rootless Podman toolchain, subordinate UID/GID range, deployment staging-group membership, or permission to invoke the deployment helper.
+- `jenkins-agent` runs the static `homelab-podman` inbound agent. It owns application checkout, the build workspace, rootless Podman storage, subordinate UID/GID range, deployment manifest staging, and the narrowly scoped deployment-helper permission.
 
 Both services run on the same host. This separates the controller's filesystem and account privileges from build scripts, but it is not a separate-machine or kernel-level security boundary. The agent remains trusted because it can deploy or undeploy any application in the configured namespace. Do not run unreviewed pull-request code or other untrusted jobs on this agent.
 

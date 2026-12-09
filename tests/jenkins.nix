@@ -34,7 +34,7 @@ in
     }
 
     {
-      assertion = config.services.jenkins.packages == [ ]
+      assertion = config.services.jenkins.packages == [ pkgs.git ]
         && controller.serviceConfig.PrivateUsers
         && controller.serviceConfig.NoNewPrivileges
         && controller.serviceConfig.RestrictNamespaces
@@ -43,7 +43,7 @@ in
         && controller.serviceConfig.RestrictAddressFamilies
           == [ "AF_UNIX" "AF_INET" "AF_INET6" ]
         && controller.serviceConfig.CapabilityBoundingSet == "";
-      message = "The Jenkins controller must retain its default systemd isolation and have no build toolchain or extra capabilities";
+      message = "The Jenkins controller must retain its default systemd isolation, have only Git for SCM retrieval, and have no application build toolchain or extra capabilities";
     }
 
     {
