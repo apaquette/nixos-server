@@ -433,11 +433,10 @@ def deploy(
     quadlet_file = quadlet_root / f"{service_unit_name(app_id)}.container"
     site_file = sites_root / f"{app_id}.caddy"
 
-    _ensure_directory(app_root, owner_uid, group_gid, 0o755)
+    # System directories are provisioned by NixOS tmpfiles. Only create
+    # application-specific state here.
     _ensure_directory(app_directory, owner_uid, group_gid, 0o750)
     _ensure_directory(releases_directory, owner_uid, group_gid, 0o750)
-    _ensure_directory(quadlet_root, owner_uid, group_gid, 0o755)
-    _ensure_directory(sites_root, owner_uid, caddy_gid, 0o750)
 
     lock_path = app_directory / ".deploy.lock"
     lock_fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -696,8 +695,7 @@ def main(argv: list[str] | None = None) -> int:
             active = current(args.app_id)
             if active:
                 print(active)
-                return 0
-            return 1
+            return 0
         if args.release is None:
             parser.error("Deploy and rollback operations require a release identifier.")
         if args.operation == "deploy":

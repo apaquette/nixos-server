@@ -102,16 +102,10 @@ pipeline {
         stage('Capture current release') {
             steps {
                 script {
-                    def result = sh(
+                    env.PREVIOUS_RELEASE = sh(
                         script: 'sudo -n "$DEPLOY_HELPER" current "$APP_ID"',
-                        returnStatus: true
-                    )
-                    env.PREVIOUS_RELEASE = result == 0
-                        ? sh(
-                            script: 'sudo -n "$DEPLOY_HELPER" current "$APP_ID"',
-                            returnStdout: true
-                        ).trim()
-                        : ''
+                        returnStdout: true
+                    ).trim()
                     env.DEPLOY_SUCCEEDED = 'false'
                 }
             }

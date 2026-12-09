@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from deploy_container_service import (
     DeploymentError,
@@ -18,6 +19,7 @@ from deploy_container_service import (
     undeploy,
     service_unit_name,
     validate_manifest,
+    main,
 )
 
 
@@ -41,6 +43,12 @@ class ContainerServiceHelperTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
+
+    def test_current_command_succeeds_without_an_active_release(self) -> None:
+        with patch("deploy_container_service.os.geteuid", return_value=0), patch(
+            "deploy_container_service.current", return_value=None
+        ):
+            self.assertEqual(main(["current", "demo"]), 0)
 
     @staticmethod
     def digest(letter: str) -> str:
