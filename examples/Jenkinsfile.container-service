@@ -20,6 +20,7 @@ pipeline {
         CONTAINER_PORT = '8080'
         HOST_PORT = '20002'
         HEALTH_PATH = '/health'
+        SMOKE_TEST_PATH = ''  // Optional SPA route, e.g. '/__deployment_route_check'
         PERSISTENT_DATA = 'false'
         INCOMING_DIR = '/var/lib/container-service-deploy/incoming'
         DEPLOY_HELPER = '/run/current-system/sw/bin/deploy-container-service'
@@ -181,6 +182,16 @@ pipeline {
                       --retry-all-errors \
                       "https://${APP_HOST}${HEALTH_PATH}" \
                       -o /dev/null
+
+                    if [ -n "${SMOKE_TEST_PATH:-}" ]; then
+                      curl \
+                        --fail \
+                        --silent \
+                        --show-error \
+                        --location \
+                        "https://${APP_HOST}${SMOKE_TEST_PATH}" \
+                        -o /dev/null
+                    fi
                 '''
             }
         }
