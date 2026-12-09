@@ -67,23 +67,23 @@
   sops.secrets."beszel-agent-token" = {
     key = "beszel/agent_token";
   };
-  sops.secrets."nextcloud-instanceid" = {
-    key = "nextcloud/instanceid";
-  };
+sops.secrets."nextcloud-instanceid" = {
+  key = "nextcloud/instanceid";
+};
 
-  sops.secrets."nextcloud-passwordsalt" = {
-    key = "nextcloud/passwordsalt";
-  };
+sops.secrets."nextcloud-passwordsalt" = {
+  key = "nextcloud/passwordsalt";
+};
 
-  sops.secrets."nextcloud-secret" = {
-    key = "nextcloud/secret";
-  };
-  sops.secrets."restic-repository-password" = {
-    key = "restic/repository_password";
-    owner = "root";
-    group = "root";
-    mode = "0400";
-  };
+sops.secrets."nextcloud-secret" = {
+  key = "nextcloud/secret";
+};
+sops.secrets."restic-repository-password" = {
+  key = "restic/repository_password";
+  owner = "root";
+  group = "root";
+  mode = "0400";
+};
 
 
   sops.secrets."restic-r2-access-key-id" = {
@@ -166,12 +166,11 @@
     group = "root";
     mode = "0400";
   };
-
-  sops.templates."nextcloud-secret.json" = {
-    content = builtins.toJSON {
-      instanceid = config.sops.placeholder."nextcloud-instanceid";
-      passwordsalt = config.sops.placeholder."nextcloud-passwordsalt";
-      secret = config.sops.placeholder."nextcloud-secret";
-    };
+sops.templates."nextcloud-secret.json" = {
+  content = builtins.toJSON {
+    instanceid = config.sops.placeholder."nextcloud-instanceid";
+    passwordsalt = config.sops.placeholder."nextcloud-passwordsalt";
+    secret = config.sops.placeholder."nextcloud-secret";
   };
+};
 }
