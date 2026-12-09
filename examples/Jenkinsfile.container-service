@@ -23,6 +23,7 @@ pipeline {
         SMOKE_TEST_PATH = ''  // Optional SPA route, e.g. '/__deployment_route_check'
         PERSISTENT_DATA = 'false'
         INCOMING_DIR = '/var/lib/container-service-deploy/incoming'
+        SUDO = '/run/wrappers/bin/sudo'
         DEPLOY_HELPER = '/run/current-system/sw/bin/deploy-container-service'
     }
 
@@ -103,7 +104,7 @@ pipeline {
             steps {
                 script {
                     env.PREVIOUS_RELEASE = sh(
-                        script: 'sudo -n "$DEPLOY_HELPER" current "$APP_ID"',
+                        script: '"$SUDO" -n "$DEPLOY_HELPER" current "$APP_ID"',
                         returnStdout: true
                     ).trim()
                     env.DEPLOY_SUCCEEDED = 'false'
@@ -154,7 +155,7 @@ pipeline {
             steps {
                 sh '''
                     set -eu
-                    sudo -n "$DEPLOY_HELPER" deploy "$APP_ID" "$RELEASE_ID"
+                    "$SUDO" -n "$DEPLOY_HELPER" deploy "$APP_ID" "$RELEASE_ID"
                 '''
                 script {
                     env.DEPLOY_SUCCEEDED = 'true'
@@ -197,12 +198,12 @@ pipeline {
                 if (env.DEPLOY_SUCCEEDED == 'true' && env.PREVIOUS_RELEASE?.trim()) {
                     echo "Deployment or smoke test failed; restoring ${env.PREVIOUS_RELEASE}."
                     sh '''
-                        sudo -n "$DEPLOY_HELPER" rollback "$APP_ID" "$PREVIOUS_RELEASE"
+                        "$SUDO" -n "$DEPLOY_HELPER" rollback "$APP_ID" "$PREVIOUS_RELEASE"
                     '''
                 } else if (env.DEPLOY_SUCCEEDED == 'true') {
                     echo 'First deployment failed; removing the newly registered service.'
                     sh '''
-                        sudo -n "$DEPLOY_HELPER" undeploy "$APP_ID"
+                        "$SUDO" -n "$DEPLOY_HELPER" undeploy "$APP_ID"
                     '''
                 }
             }
