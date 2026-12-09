@@ -295,6 +295,37 @@ def _load_release(app_directory: Path, app_id: str, release: str) -> dict:
     return validate_manifest(app_id, raw_manifest)
 
 
+def _validate_active_release(
+    app_id: str,
+    app_directory: Path,
+    release: str,
+    *,
+    quadlet_root: Path,
+    sites_root: Path,
+) -> dict:
+    manifest = _load_release(app_directory, app_id, release)
+    managed_files = (
+        (
+            quadlet_root / f"{service_unit_name(app_id)}.container",
+            quadlet_config(app_id, manifest),
+            "Quadlet",
+        ),
+        (
+            sites_root / f"{app_id}.caddy",
+            caddy_service_config(app_id, manifest),
+            "Caddy site",
+        ),
+    )
+    for path, expected, description in managed_files:
+        if path.is_symlink() or not path.is_file():
+            raise DeploymentError(f"Managed {description} file is missing or invalid.")
+        if path.read_text(encoding="utf-8") != expected:
+            raise DeploymentError(
+                f"Existing {description} differs from the managed application definition."
+            )
+    return manifest
+
+
 def _check_host_port(app_id: str, host_port: int, quadlet_root: Path) -> None:
     if not quadlet_root.exists():
         return
@@ -514,15 +545,13 @@ def deploy(
         if previous is None and (quadlet_file.exists() or site_file.exists()):
             raise DeploymentError("An unmanaged Quadlet or Caddy site already uses this application identifier.")
         if previous is not None:
-            old_manifest = _load_release(app_directory, app_id, previous)
-            if quadlet_file.is_symlink() or not quadlet_file.is_file():
-                raise DeploymentError("Managed Quadlet file is missing or invalid.")
-            if site_file.is_symlink() or not site_file.is_file():
-                raise DeploymentError("Managed Caddy site file is missing or invalid.")
-            if quadlet_file.read_text(encoding="utf-8") != quadlet_config(app_id, old_manifest):
-                raise DeploymentError("Existing Quadlet differs from the managed application definition.")
-            if site_file.read_text(encoding="utf-8") != caddy_service_config(app_id, old_manifest):
-                raise DeploymentError("Existing Caddy site differs from the managed application definition.")
+            _validate_active_release(
+                app_id,
+                app_directory,
+                previous,
+                quadlet_root=quadlet_root,
+                sites_root=sites_root,
+            )
 
         _check_host_port(app_id, manifest["host_port"], quadlet_root)
         release_file = releases_directory / f"{release}.json"
@@ -595,6 +624,13 @@ def rollback(
         previous = _current_release(app_directory)
         if previous is None:
             raise DeploymentError(f"Application has no active release: {app_id}")
+        _validate_active_release(
+            app_id,
+            app_directory,
+            previous,
+            quadlet_root=quadlet_root,
+            sites_root=sites_root,
+        )
         target_manifest = _load_release(app_directory, app_id, release)
         pull_image(target_manifest["image"])
         _activate_release(
@@ -640,17 +676,13 @@ def undeploy(
         if active_release is None:
             return
 
-        active_manifest = _load_release(app_directory, app_id, active_release)
-        quadlet_file = quadlet_root / f"{service_unit_name(app_id)}.container"
-        site_file = sites_root / f"{app_id}.caddy"
-        if quadlet_file.is_symlink() or not quadlet_file.is_file():
-            raise DeploymentError("Managed Quadlet file is missing or invalid.")
-        if site_file.is_symlink() or not site_file.is_file():
-            raise DeploymentError("Managed Caddy site file is missing or invalid.")
-        if quadlet_file.read_text(encoding="utf-8") != quadlet_config(app_id, active_manifest):
-            raise DeploymentError("Existing Quadlet differs from the managed application definition.")
-        if site_file.read_text(encoding="utf-8") != caddy_service_config(app_id, active_manifest):
-            raise DeploymentError("Existing Caddy site differs from the managed application definition.")
+        _validate_active_release(
+            app_id,
+            app_directory,
+            active_release,
+            quadlet_root=quadlet_root,
+            sites_root=sites_root,
+        )
 
         try:
             _restore_previous(

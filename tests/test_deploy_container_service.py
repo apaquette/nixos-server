@@ -268,6 +268,33 @@ class ContainerServiceHelperTests(unittest.TestCase):
             [first_manifest["image"], second_manifest["image"], first_manifest["image"]],
         )
 
+    def test_rollback_rejects_modified_active_quadlet(self) -> None:
+        first, _ = self.stage(self.manifest(host_port=20001, letter="a"))
+        deploy("demo", first, **self.deploy_kwargs())
+        second, _ = self.stage(self.manifest(host_port=20002, letter="b"))
+        deploy("demo", second, **self.deploy_kwargs())
+
+        quadlet = self.quadlets / "application-demo.container"
+        quadlet.write_text(quadlet.read_text(encoding="utf-8") + "# manual change\n", encoding="utf-8")
+        pulls_before_rollback = len(self.pulled)
+
+        with self.assertRaisesRegex(DeploymentError, "Existing Quadlet differs"):
+            rollback(
+                "demo",
+                first,
+                app_root=self.app_root,
+                quadlet_root=self.quadlets,
+                sites_root=self.sites,
+                owner_uid=self.owner_uid,
+                group_gid=self.group_gid,
+                caddy_gid=self.caddy_gid,
+                pull_image=lambda image: self.pulled.append(image),
+                run_command=lambda command: self.commands.append(command),
+            )
+
+        self.assertEqual(current("demo", app_root=self.app_root), second)
+        self.assertEqual(len(self.pulled), pulls_before_rollback)
+
     def test_undeploy_removes_service_route_but_preserves_data_and_history(self) -> None:
         manifest = self.manifest(persistent_data=True)
         release, _ = self.stage(manifest)
