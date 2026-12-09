@@ -75,11 +75,5 @@
 
   users.groups.minecraft.gid = 988;
 
-  users.users.jenkins-deploy = {
-    isSystemUser = true;
-    uid = 1001;
-    group = "jenkins-deploy";
-  };
-
   users.groups.jenkins-deploy.gid = 1001;
 }
