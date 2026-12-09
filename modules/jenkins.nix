@@ -42,6 +42,18 @@
     linger = true;
   };
 
+  # Use narrowly scoped file capabilities for rootless user namespace
+  # mapping instead of running the mapping helpers as setuid root.
+  security.wrappers.newuidmap = {
+    setuid = lib.mkForce false;
+    capabilities = lib.mkForce "cap_setuid+ep";
+  };
+
+  security.wrappers.newgidmap = {
+    setuid = lib.mkForce false;
+    capabilities = lib.mkForce "cap_setgid+ep";
+  };
+
   systemd.services.jenkins = {
     environment = {
       XDG_RUNTIME_DIR = "/run/user/${toString config.ids.uids.jenkins}";
@@ -66,14 +78,13 @@
       # helper processes.
       ProtectProc = lib.mkForce "default";
 
-      # NixOS's shadow 4.19.4 package does not enable libcap support, so
-      # setuid newuidmap/newgidmap cannot reduce their capability sets before
-      # opening the proc mapping files. CAP_DAC_OVERRIDE is therefore needed
-      # alongside the mapping capability to pass the uid_map/gid_map DAC check.
+      # The NixOS file-capability wrappers use CAP_SETPCAP to raise only
+      # CAP_SETUID or CAP_SETGID into the wrapped mapping helper's ambient set.
+      # CAP_SETPCAP itself is not propagated to the helper.
       CapabilityBoundingSet = lib.mkForce [
         "CAP_SETUID"
         "CAP_SETGID"
-        "CAP_DAC_OVERRIDE"
+        "CAP_SETPCAP"
       ];
     };
   };
