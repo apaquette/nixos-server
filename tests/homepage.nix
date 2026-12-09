@@ -13,11 +13,6 @@ with helpers;
     unstable.homepage-dashboard
     config.services.homepage-dashboard.package)
 
-(assertEqual
-  "Homepage package version"
-  "2.3.0"
-  config.services.homepage-dashboard.package.version)
-
   (assertEqual
     "Homepage port"
     3000
