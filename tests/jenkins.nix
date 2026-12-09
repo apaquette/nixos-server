@@ -83,8 +83,8 @@ in
     {
       assertion =
         jenkins.serviceConfig.CapabilityBoundingSet
-        == [ "CAP_SETUID" "CAP_SETGID" ];
-      message = "Jenkins must permit only the UID/GID mapping capabilities required by rootless Podman helpers";
+        == [ "CAP_SETUID" "CAP_SETGID" "CAP_DAC_OVERRIDE" ];
+      message = "Jenkins must permit the UID/GID mapping helpers to access and write subordinate UID/GID maps";
     }
 
     {
