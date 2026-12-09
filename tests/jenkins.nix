@@ -2,7 +2,13 @@
 
 let
   jenkins = config.systemd.services.jenkins;
-  runtimeDirectory = "/run/user/${toString config.ids.uids.jenkins}";
+  jenkinsUid = toString config.ids.uids.jenkins;
+  jenkinsGid = toString config.ids.gids.jenkins;
+  runtimeDirectory = "/run/user/${jenkinsUid}";
+  incomingDirectory = "/var/lib/container-service-deploy/incoming";
+  homeTmpfs = "/home:rw,nodev,nosuid,noexec,uid=${jenkinsUid},gid=${jenkinsGid},mode=0700";
+  rootTmpfs = "/root:ro,nodev,nosuid,noexec,mode=0700";
+  runtimeTmpfs = "/run/user:ro,nodev,nosuid,noexec,mode=0755";
 in
 {
   assertions = [
@@ -70,9 +76,30 @@ in
     {
       assertion =
         jenkins.environment.XDG_RUNTIME_DIR == runtimeDirectory
-        && jenkins.serviceConfig.ProtectHome == "tmpfs"
-        && builtins.elem runtimeDirectory jenkins.serviceConfig.BindPaths;
-      message = "Jenkins must have its rootless runtime directory explicitly exposed through the protected service namespace";
+        && jenkins.serviceConfig.ProtectHome == false
+        && builtins.elem homeTmpfs jenkins.serviceConfig.TemporaryFileSystem
+        && builtins.elem rootTmpfs jenkins.serviceConfig.TemporaryFileSystem
+        && builtins.elem runtimeTmpfs jenkins.serviceConfig.TemporaryFileSystem
+        && builtins.elem runtimeDirectory jenkins.serviceConfig.BindPaths
+        && builtins.elem "/dev/net/tun" jenkins.serviceConfig.BindPaths;
+      message = "Jenkins must isolate home paths while exposing only its rootless runtime directory and the TUN device";
+    }
+
+    {
+      assertion =
+        jenkins.serviceConfig.ProtectSystem == "strict"
+        && jenkins.serviceConfig.PrivateDevices == true
+        && builtins.elem runtimeDirectory jenkins.serviceConfig.ReadWritePaths
+        && builtins.elem incomingDirectory jenkins.serviceConfig.ReadWritePaths;
+      message = "Jenkins must retain filesystem and device isolation while allowing only required runtime and manifest-staging writes";
+    }
+
+    {
+      assertion =
+        builtins.elem "/dev/net/tun rw" jenkins.serviceConfig.DeviceAllow
+        && jenkins.serviceConfig.RestrictAddressFamilies
+          == [ "AF_UNIX" "AF_INET" "AF_INET6" "AF_NETLINK" ];
+      message = "Rootless pasta networking must have AF_NETLINK and narrowly scoped TUN device access";
     }
 
     {
