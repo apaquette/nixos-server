@@ -2,6 +2,7 @@
 
 let
   jenkins = config.systemd.services.jenkins;
+  runtimeDirectory = "/run/user/${toString config.ids.uids.jenkins}";
 in
 {
   assertions = [
@@ -68,9 +69,10 @@ in
 
     {
       assertion =
-        jenkins.environment.XDG_RUNTIME_DIR
-        == "/run/user/${toString config.ids.uids.jenkins}";
-      message = "Jenkins must have a runtime directory for rootless Podman";
+        jenkins.environment.XDG_RUNTIME_DIR == runtimeDirectory
+        && jenkins.serviceConfig.ProtectHome == "tmpfs"
+        && builtins.elem runtimeDirectory jenkins.serviceConfig.BindPaths;
+      message = "Jenkins must have its rootless runtime directory explicitly exposed through the protected service namespace";
     }
 
     {
