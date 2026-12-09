@@ -71,7 +71,7 @@ An image should:
 
 A static frontend uses a multi-stage Dockerfile. The build stage installs the project's dependencies and generates the production assets. The final stage copies only those assets into a small HTTP server image.
 
-The React Project Manager example uses Caddy in the final stage. It serves `/srv` on port `8080`, enables compression, and falls back to `index.html` for client-side routes. The outer host Caddy then reverse-proxies to that container in exactly the same way it proxies an API service.
+The React Project Manager example uses Node.js only in the image's build stage. The stage installs the lockfile-pinned dependencies, runs linting, and produces the production bundle. Caddy is used in the final stage to serve `/srv` on port `8080`, enable compression, and fall back to `index.html` for client-side routes. The outer host Caddy then reverse-proxies to that container in exactly the same way it proxies an API service.
 
 Example files:
 
@@ -190,7 +190,7 @@ The production helper pulls the image as root using the host's rootful Podman cr
 
 ## Jenkins build isolation
 
-The Jenkins account has its own subordinate UID/GID range and uses rootless Podman to build images. Its image store is separate from the rootful runtime image store.
+The Jenkins account has its own subordinate UID/GID range and uses rootless Podman to build images. Its image store is separate from the rootful runtime image store. The Jenkins host provides platform tooling such as Podman, Git, Python for manifest generation, and curl for deployment smoke tests; it does not install application-specific runtimes such as Node.js, Python application dependencies, or .NET SDKs. Those belong in each application's Dockerfile build stages and runtime image.
 
 The Jenkins systemd service requires user namespaces, subordinate-ID mapping helpers, and delegated cgroup access for rootless image builds. This requires relaxing `PrivateUsers`, `RestrictNamespaces`, `NoNewPrivileges`, and `ProtectControlGroups` for the Jenkins service. Jenkins remains an unprivileged account and has no access to the rootful Podman socket. Its only privileged operation is the application deployment helper.
 

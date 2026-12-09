@@ -49,25 +49,11 @@ pipeline {
             steps {
                 sh '''
                     set -eu
-                    node --version
-                    npm --version
                     podman --version
                     python3 --version
                     git --version
                     curl --version
                 '''
-            }
-        }
-
-        stage('Install dependencies') {
-            steps {
-                sh 'npm ci'
-            }
-        }
-
-        stage('Lint') {
-            steps {
-                sh 'npm run lint'
             }
         }
 

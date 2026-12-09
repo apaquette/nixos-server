@@ -12,7 +12,6 @@
     plugins = null;
     packages = [
       pkgs.git
-      pkgs.nodejs_22
       pkgs.curl
       pkgs.gnutar
       pkgs.gzip

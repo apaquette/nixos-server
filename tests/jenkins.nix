@@ -33,7 +33,6 @@ in
     {
       assertion =
         builtins.elem pkgs.git config.services.jenkins.packages
-        && builtins.elem pkgs.nodejs_22 config.services.jenkins.packages
         && builtins.elem pkgs.curl config.services.jenkins.packages
         && builtins.elem pkgs.gnutar config.services.jenkins.packages
         && builtins.elem pkgs.gzip config.services.jenkins.packages
@@ -41,8 +40,9 @@ in
         && builtins.elem pkgs.python3 config.services.jenkins.packages
         && builtins.elem config.virtualisation.podman.package config.services.jenkins.packages
         && builtins.elem pkgs.fuse-overlayfs config.services.jenkins.packages
-        && builtins.elem pkgs.slirp4netns config.services.jenkins.packages;
-      message = "Jenkins must have the Git and Node.js build toolchain";
+        && builtins.elem pkgs.slirp4netns config.services.jenkins.packages
+        && !(builtins.elem pkgs.nodejs_22 config.services.jenkins.packages);
+      message = "Jenkins must have the container build toolchain without application-specific runtimes";
     }
 
     {
