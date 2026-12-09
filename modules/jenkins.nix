@@ -16,6 +16,7 @@
       pkgs.gnutar
       pkgs.gzip
       pkgs.coreutils
+      pkgs.bashInteractive
       config.virtualisation.podman.package
       pkgs.fuse-overlayfs
       pkgs.slirp4netns
