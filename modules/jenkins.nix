@@ -55,6 +55,11 @@
       NoNewPrivileges = lib.mkForce false;
       ProtectControlGroups = lib.mkForce false;
       Delegate = true;
+
+      # ProtectHome=true also hides /run/user. Keep home directories hidden
+      # while exposing only Jenkins's own logind runtime directory to Podman.
+      ProtectHome = lib.mkForce "tmpfs";
+      BindPaths = [ "/run/user/${toString config.ids.uids.jenkins}" ];
       ReadWritePaths = [ "/run/user/${toString config.ids.uids.jenkins}" ];
     };
   };
