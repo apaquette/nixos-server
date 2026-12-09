@@ -258,7 +258,7 @@ def _load_release(app_directory: Path, app_id: str, release: str) -> dict:
     path = app_directory / "releases" / f"{release}.json"
     if path.is_symlink() or not path.is_file():
         raise DeploymentError(f"Release does not exist: {release}")
-    raw_manifest, _ = _read_json_file(path)
+    raw_manifest, _ = _read_json_file(path, expected_sha256=release)
     return validate_manifest(app_id, raw_manifest)
 
 
