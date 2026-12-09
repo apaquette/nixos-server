@@ -363,8 +363,8 @@ class ContainerServiceHelperTests(unittest.TestCase):
         with self.assertRaisesRegex(DeploymentError, "restoring the previous application also failed"):
             deploy("demo", second, **options)
 
-        # Recovery changed the current pointer before service activation failed.
-        # Keep the new manifest so it remains possible to identify that state.
+        # Recovery switched the current pointer back before its service restart failed.
+        # Keep the failed release manifest for diagnosis.
         self.assertEqual(current("demo", app_root=self.app_root), first)
         self.assertTrue((self.app_root / "demo" / "releases" / f"{second}.json").is_file())
 

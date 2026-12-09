@@ -591,38 +591,7 @@ def rollback(
     app_directory = app_root / app_id
     if app_directory.is_symlink() or not app_directory.is_dir():
         raise DeploymentError(f"Application is not registered: {app_id}")
-    lock_fd = os.open(
-        app_directory / ".deploy.lock",
-        os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
-        0o600,
-    )
-    try:
-        with os.fdopen(lock_fd, "r+") as lock:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-            previous = _current_release(app_directory)
-            if previous is None:
-                raise DeploymentError(f"Application has no active release: {app_id}")
-            target_manifest = _load_release(app_directory, app_id, release)
-            pull_image(target_manifest["image"])
-            _activate_release(
-                app_id,
-                release,
-                target_manifest,
-                previous,
-                app_directory=app_directory,
-                quadlet_root=quadlet_root,
-                sites_root=sites_root,
-                owner_uid=owner_uid,
-                group_gid=group_gid,
-                caddy_gid=caddy_gid,
-                pull_image=pull_image,
-                run_command=run_command,
-            )
-    finally:
-        try:
-            os.close(lock_fd)
-        except OSError:
-            pass    with _application_lock(app_directory, owner_uid=owner_uid, group_gid=group_gid):
+    with _application_lock(app_directory, owner_uid=owner_uid, group_gid=group_gid):
         previous = _current_release(app_directory)
         if previous is None:
             raise DeploymentError(f"Application has no active release: {app_id}")
