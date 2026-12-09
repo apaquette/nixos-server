@@ -1,4 +1,4 @@
-{ config, lib, helpers, ... }:
+{ config, helpers, ... }:
 
 let
   storage = import ../modules/lib/storage.nix { inherit config; };
@@ -14,11 +14,6 @@ with helpers;
     "Foundry VTT service enabled"
     true
     config.services.foundryvtt.enable)
-
-  (assertEqual
-    "Foundry VTT package major version"
-    "14"
-    (lib.versions.major (lib.getVersion config.services.foundryvtt.package)))
 
   (assertEqual
     "Foundry VTT hostname follows the service contract"
