@@ -12,6 +12,13 @@
     mode = "0440";
   };
 
+  sops.secrets."jenkins-agent-secret" = {
+    key = "jenkins/agent_secret";
+    owner = "root";
+    group = "root";
+    mode = "0400";
+  };
+
   sops.secrets."nextcloud-postgres-password" = {
     key = "nextcloud/postgres_password";
   };

@@ -1,151 +1,183 @@
 { config, lib, pkgs, ... }:
 
 let
-  jenkins = config.systemd.services.jenkins;
-  jenkinsUid = toString config.ids.uids.jenkins;
-  jenkinsGid = toString config.ids.gids.jenkins;
-  runtimeDirectory = "/run/user/${jenkinsUid}";
+  controller = config.systemd.services.jenkins;
+  agent = config.systemd.services.jenkins-agent;
+  agentUid = config.users.users.jenkins-agent.uid;
+  agentGid = config.users.groups.jenkins-agent.gid;
+  agentRuntimeDirectory = "/run/user/${toString agentUid}";
+  agentStateDirectory = "/var/lib/jenkins-agent";
   incomingDirectory = "/var/lib/container-service-deploy/incoming";
-  homeTmpfs = "/home:rw,nodev,nosuid,noexec,uid=${jenkinsUid},gid=${jenkinsGid},mode=0700";
+  agentSecretPath = config.sops.secrets."jenkins-agent-secret".path;
+  homeTmpfs = "/home:rw,nodev,nosuid,noexec,uid=${toString agentUid},gid=${toString agentGid},mode=0700";
   rootTmpfs = "/root:ro,nodev,nosuid,noexec,mode=0700";
   runtimeTmpfs = "/run/user:ro,nodev,nosuid,noexec,mode=0755";
 in
 {
   assertions = [
     {
-      assertion = config.services.jenkins.enable;
-      message = "Jenkins native service must be enabled";
+      assertion = config.services.jenkins.enable
+        && config.services.jenkins.home == "/var/lib/jenkins"
+        && config.services.jenkins.listenAddress == "127.0.0.1"
+        && config.services.jenkins.port == 8082
+        && config.services.jenkins.plugins == null;
+      message = "Jenkins controller must remain enabled, localhost-only, and operator-managed";
     }
 
     {
-      assertion = config.services.jenkins.home == "/var/lib/jenkins";
-      message = "Jenkins home must be /var/lib/jenkins";
+      assertion = controller.serviceConfig.User == "jenkins"
+        && controller.serviceConfig.Group == "jenkins"
+        && config.users.users.jenkins.subUidRanges == [ ]
+        && config.users.users.jenkins.subGidRanges == [ ]
+        && !(builtins.elem "jenkins-deploy" config.users.users.jenkins.extraGroups);
+      message = "The Jenkins controller must not own build UID ranges or deployment permissions";
     }
 
     {
-      assertion = config.services.jenkins.listenAddress == "127.0.0.1";
-      message = "Jenkins must listen only on localhost";
+      assertion = config.services.jenkins.packages == [ pkgs.git ]
+        && controller.serviceConfig.PrivateUsers
+        && controller.serviceConfig.NoNewPrivileges
+        && controller.serviceConfig.RestrictNamespaces
+        && controller.serviceConfig.ProtectControlGroups == "strict"
+        && controller.serviceConfig.ProtectSystem == "strict"
+        && controller.serviceConfig.RestrictAddressFamilies
+          == [ "AF_UNIX" "AF_INET" "AF_INET6" ]
+        && controller.serviceConfig.CapabilityBoundingSet == "";
+      message = "The Jenkins controller must retain its default systemd isolation, have only Git for SCM retrieval, and have no application build toolchain or extra capabilities";
     }
 
     {
-      assertion = config.services.jenkins.port == 8082;
-      message = "Jenkins must listen on port 8082";
+      assertion = config.users.users.jenkins-agent.isSystemUser
+        && config.users.users.jenkins-agent.uid == 398
+        && config.users.groups.jenkins-agent.gid == 398
+        && config.users.users.jenkins-agent.group == "jenkins-agent"
+        && config.users.users.jenkins-agent.home == agentStateDirectory
+        && !config.users.users.jenkins-agent.createHome
+        && config.users.users.jenkins-agent.linger;
+      message = "The dedicated Jenkins build agent must use its own persistent system account and runtime directory";
     }
 
     {
-      assertion = config.services.jenkins.plugins == null;
-      message = "Jenkins plugins must be left unmanaged during the migration";
+      assertion = config.users.users.jenkins-agent.subUidRanges
+        == [ { startUid = 1300000; count = 65536; } ]
+        && config.users.users.jenkins-agent.subGidRanges
+          == [ { startGid = 1300000; count = 65536; } ];
+      message = "The build agent must have its own subordinate UID/GID ranges";
     }
 
     {
-      assertion =
-        builtins.elem pkgs.git config.services.jenkins.packages
-        && builtins.elem pkgs.curl config.services.jenkins.packages
-        && builtins.elem pkgs.gnutar config.services.jenkins.packages
-        && builtins.elem pkgs.gzip config.services.jenkins.packages
-        && builtins.elem pkgs.coreutils config.services.jenkins.packages
-        && builtins.elem pkgs.bashInteractive config.services.jenkins.packages
-        && builtins.elem config.virtualisation.podman.package config.services.jenkins.packages
-        && builtins.elem pkgs.fuse-overlayfs config.services.jenkins.packages
-        && builtins.elem pkgs.slirp4netns config.services.jenkins.packages
-        && !(builtins.elem pkgs.nodejs_22 config.services.jenkins.packages)
-        && !(builtins.elem pkgs.python3 config.services.jenkins.packages);
-      message = "Jenkins must have the shell and container build toolchain without application runtimes or pipeline-only Python";
+      assertion = config.users.users.jenkins-agent.subUidRanges
+          == [ { startUid = 1300000; count = 65536; } ]
+        && config.users.users.containers.subUidRanges
+          == [ { startUid = 200000; count = 1048576; } ]
+        && (builtins.head config.users.users.jenkins-agent.subUidRanges).startUid
+          >= (builtins.head config.users.users.containers.subUidRanges).startUid
+            + (builtins.head config.users.users.containers.subUidRanges).count;
+      message = "Rootless build-agent and rootful container UID ranges must not overlap";
     }
 
     {
-      assertion = jenkins.serviceConfig.User == "jenkins";
-      message = "Native Jenkins service must run as the jenkins user";
+      assertion = config.users.users.jenkins-agent.subGidRanges
+          == [ { startGid = 1300000; count = 65536; } ]
+        && config.users.users.containers.subGidRanges
+          == [ { startGid = 200000; count = 1048576; } ]
+        && (builtins.head config.users.users.jenkins-agent.subGidRanges).startGid
+          >= (builtins.head config.users.users.containers.subGidRanges).startGid
+            + (builtins.head config.users.users.containers.subGidRanges).count;
+      message = "Rootless build-agent and rootful container GID ranges must not overlap";
     }
 
     {
-      assertion = jenkins.serviceConfig.Group == "jenkins";
-      message = "Native Jenkins service must run with the jenkins group";
+      assertion = builtins.elem "jenkins-deploy" config.users.users.jenkins-agent.extraGroups
+        && !(builtins.elem "jenkins-deploy" config.users.users.jenkins.extraGroups);
+      message = "Only the dedicated build agent may join the deployment staging group";
     }
 
     {
-      assertion =
-        config.users.users.jenkins.subUidRanges
-        == [ { startUid = 100000; count = 65536; } ]
-        && config.users.users.jenkins.subGidRanges
-        == [ { startGid = 100000; count = 65536; } ]
-        && config.users.users.jenkins.linger;
-      message = "Jenkins must have subordinate UID/GID ranges and lingering enabled for rootless Podman";
+      assertion = agent.serviceConfig.User == "jenkins-agent"
+        && agent.serviceConfig.Group == "jenkins-agent"
+        && agent.serviceConfig.StateDirectory == "jenkins-agent"
+        && agent.serviceConfig.StateDirectoryMode == "0700"
+        && agent.serviceConfig.WorkingDirectory == agentStateDirectory;
+      message = "The build agent must run under its dedicated account with a private persistent workspace";
     }
 
     {
-      assertion =
-        jenkins.environment.XDG_RUNTIME_DIR == runtimeDirectory
-        && jenkins.serviceConfig.ProtectHome == false
-        && builtins.elem homeTmpfs jenkins.serviceConfig.TemporaryFileSystem
-        && builtins.elem rootTmpfs jenkins.serviceConfig.TemporaryFileSystem
-        && builtins.elem runtimeTmpfs jenkins.serviceConfig.TemporaryFileSystem
-        && builtins.elem runtimeDirectory jenkins.serviceConfig.BindPaths
-        && builtins.elem "/dev/net/tun" jenkins.serviceConfig.BindPaths;
-      message = "Jenkins must isolate home paths while exposing only its rootless runtime directory and the TUN device";
+      assertion = agent.environment.HOME == agentStateDirectory
+        && agent.environment.XDG_RUNTIME_DIR == agentRuntimeDirectory
+        && builtins.elem agentRuntimeDirectory agent.serviceConfig.BindPaths
+        && builtins.elem agentRuntimeDirectory agent.serviceConfig.ReadWritePaths
+        && builtins.elem incomingDirectory agent.serviceConfig.ReadWritePaths
+        && builtins.elem homeTmpfs agent.serviceConfig.TemporaryFileSystem
+        && builtins.elem rootTmpfs agent.serviceConfig.TemporaryFileSystem
+        && builtins.elem runtimeTmpfs agent.serviceConfig.TemporaryFileSystem;
+      message = "The build agent must expose only its private home, rootless runtime, and manifest staging paths";
     }
 
     {
-      assertion =
-        jenkins.serviceConfig.ProtectSystem == "strict"
-        && jenkins.serviceConfig.PrivateDevices == true
-        && builtins.elem runtimeDirectory jenkins.serviceConfig.ReadWritePaths
-        && builtins.elem incomingDirectory jenkins.serviceConfig.ReadWritePaths;
-      message = "Jenkins must retain filesystem and device isolation while allowing only required runtime and manifest-staging writes";
+      assertion = agent.serviceConfig.ProtectSystem == "strict"
+        && agent.serviceConfig.PrivateDevices
+        && builtins.elem "/dev/net/tun" agent.serviceConfig.BindPaths
+        && builtins.elem "/dev/net/tun rw" agent.serviceConfig.DeviceAllow
+        && agent.serviceConfig.RestrictAddressFamilies
+          == [ "AF_UNIX" "AF_INET" "AF_INET6" "AF_NETLINK" ]
+        && agent.serviceConfig.ProtectProc == "default";
+      message = "The build agent must retain filesystem/device isolation while permitting rootless Podman networking";
     }
 
     {
-      assertion =
-        builtins.elem "/dev/net/tun rw" jenkins.serviceConfig.DeviceAllow
-        && jenkins.serviceConfig.RestrictAddressFamilies
-          == [ "AF_UNIX" "AF_INET" "AF_INET6" "AF_NETLINK" ];
-      message = "Rootless pasta networking must have AF_NETLINK and narrowly scoped TUN device access";
+      assertion = agent.serviceConfig.RestrictSUIDSGID == false
+        && agent.serviceConfig.PrivateUsers == false
+        && agent.serviceConfig.RestrictNamespaces == false
+        && agent.serviceConfig.NoNewPrivileges == false
+        && agent.serviceConfig.ProtectControlGroups == false
+        && agent.serviceConfig.Delegate == true
+        && agent.serviceConfig.CapabilityBoundingSet
+          == [ "CAP_SETUID" "CAP_SETGID" "CAP_SETPCAP" ];
+      message = "Only the build agent may receive the narrowly scoped privileges required for rootless Podman";
     }
 
     {
-      assertion = jenkins.serviceConfig.ProtectProc == "default";
-      message = "Jenkins must allow newuidmap to inspect its target process through procfs";
+      assertion = builtins.elem pkgs.git agent.path
+        && builtins.elem pkgs.curl agent.path
+        && builtins.elem pkgs.gnutar agent.path
+        && builtins.elem pkgs.gzip agent.path
+        && builtins.elem pkgs.coreutils agent.path
+        && builtins.elem pkgs.bashInteractive agent.path
+        && builtins.elem config.virtualisation.podman.package agent.path
+        && builtins.elem pkgs.fuse-overlayfs agent.path
+        && builtins.elem pkgs.slirp4netns agent.path;
+      message = "The agent must receive the complete rootless OCI build toolchain";
     }
 
     {
-      assertion =
-        jenkins.serviceConfig.CapabilityBoundingSet
-        == [ "CAP_SETUID" "CAP_SETGID" "CAP_SETPCAP" ];
-      message = "Jenkins must bound capability-wrapper execution to the UID/GID mapping and ambient-capability setup capabilities";
+      assertion = builtins.elem "jenkins.service" agent.requires
+        && builtins.elem "user-runtime-dir@398.service" agent.requires
+        && !(builtins.elem "sops-nix.service" agent.requires)
+        && !(builtins.elem "sops-install-secrets.service" agent.requires)
+        && !(builtins.elem "sops-nix.service" agent.after)
+        && !(builtins.elem "sops-install-secrets.service" agent.after)
+        && agent.unitConfig.ConditionFileNotEmpty == agentSecretPath
+        && agent.serviceConfig.LoadCredential == [
+          "agent-secret:${agentSecretPath}"
+        ];
+      message = "The inbound agent must depend on Jenkins and its runtime directory, and gate startup on the SOPS-provisioned secret without requiring a nonexistent SOPS service";
     }
 
     {
-      assertion =
-        !config.security.wrappers.newuidmap.setuid
-        && config.security.wrappers.newuidmap.capabilities == "cap_setuid+ep";
-      message = "newuidmap must use a file-capability wrapper rather than setuid root";
+      assertion = lib.hasInfix "http://127.0.0.1:8082/jnlpJars/agent.jar" agent.preStart
+        && lib.hasInfix "-name homelab-podman" agent.script
+        && lib.hasInfix "-webSocket" agent.script
+        && lib.hasInfix "-secret \"@$CREDENTIALS_DIRECTORY/agent-secret\"" agent.script;
+      message = "The agent must download the controller-matched remoting jar and connect over WebSocket using a systemd credential";
     }
 
     {
-      assertion =
-        !config.security.wrappers.newgidmap.setuid
+      assertion = !config.security.wrappers.newuidmap.setuid
+        && config.security.wrappers.newuidmap.capabilities == "cap_setuid+ep"
+        && !config.security.wrappers.newgidmap.setuid
         && config.security.wrappers.newgidmap.capabilities == "cap_setgid+ep";
-      message = "newgidmap must use a file-capability wrapper rather than setuid root";
-    }
-
-    {
-      assertion =
-        jenkins.serviceConfig.PrivateUsers == false
-        && jenkins.serviceConfig.RestrictNamespaces == false
-        && jenkins.serviceConfig.NoNewPrivileges == false
-        && jenkins.serviceConfig.ProtectControlGroups == false
-        && jenkins.serviceConfig.Delegate == true;
-      message = "Jenkins must allow isolated rootless Podman user namespaces and delegated cgroups";
-    }
-
-    {
-      assertion = config.users.users.jenkins.uid != null;
-      message = "The native Jenkins system user must exist";
-    }
-
-    {
-      assertion = config.users.groups.jenkins.gid != null;
-      message = "The native Jenkins group must exist";
+      message = "Rootless UID/GID mapping helpers must use narrowly scoped file capabilities rather than setuid root";
     }
   ];
 }

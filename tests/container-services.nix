@@ -14,15 +14,20 @@ with helpers;
   (assertEqual "Podman runtime is enabled" true config.virtualisation.podman.enable)
 
   (assertEqual
-    "Jenkins staging uses a group without an extra service account"
+    "Jenkins staging group exists without a separate user"
     true
     (builtins.hasAttr "jenkins-deploy" config.users.groups
       && !(builtins.hasAttr "jenkins-deploy" config.users.users)))
 
   (assertContains
-    "Jenkins can stage application deployment manifests"
+    "Only the build agent can stage application deployment manifests"
     "jenkins-deploy"
-    config.users.users.jenkins.extraGroups)
+    config.users.users.jenkins-agent.extraGroups)
+
+  (assertEqual
+    "Controller cannot stage application deployment manifests"
+    false
+    (builtins.elem "jenkins-deploy" config.users.users.jenkins.extraGroups))
 
   (assertEqual
     "Caddy imports container application routes"
@@ -42,8 +47,8 @@ with helpers;
     config.systemd.tmpfiles.rules)
 
   (assertContains
-    "Container deployment staging area is provisioned"
-    "d /var/lib/container-service-deploy/incoming 2770 jenkins jenkins-deploy - -"
+    "Container deployment staging area is owned by the build agent"
+    "d /var/lib/container-service-deploy/incoming 2770 jenkins-agent jenkins-deploy - -"
     config.systemd.tmpfiles.rules)
 
   (assertContains
@@ -70,22 +75,24 @@ with helpers;
     config.users.users.containers.subGidRanges)
 
   (assertEqual
-    "Rootless Jenkins and rootful Podman UID pools do not overlap"
+    "Rootless build agent and rootful Podman UID pools do not overlap"
     true
-    (config.users.users.jenkins.subUidRanges
-      == [ { startUid = 100000; count = 65536; } ]
-      && (builtins.head config.users.users.jenkins.subUidRanges).startUid
-        + (builtins.head config.users.users.jenkins.subUidRanges).count
-        <= (builtins.head config.users.users.containers.subUidRanges).startUid))
+    ((builtins.head config.users.users.jenkins-agent.subUidRanges).startUid
+      + (builtins.head config.users.users.jenkins-agent.subUidRanges).count
+      <= (builtins.head config.users.users.containers.subUidRanges).startUid
+      || (builtins.head config.users.users.jenkins-agent.subUidRanges).startUid
+        >= (builtins.head config.users.users.containers.subUidRanges).startUid
+          + (builtins.head config.users.users.containers.subUidRanges).count))
 
   (assertEqual
-    "Rootless Jenkins and rootful Podman GID pools do not overlap"
+    "Rootless build agent and rootful Podman GID pools do not overlap"
     true
-    (config.users.users.jenkins.subGidRanges
-      == [ { startGid = 100000; count = 65536; } ]
-      && (builtins.head config.users.users.jenkins.subGidRanges).startGid
-        + (builtins.head config.users.users.jenkins.subGidRanges).count
-        <= (builtins.head config.users.users.containers.subGidRanges).startGid))
+    ((builtins.head config.users.users.jenkins-agent.subGidRanges).startGid
+      + (builtins.head config.users.users.jenkins-agent.subGidRanges).count
+      <= (builtins.head config.users.users.containers.subGidRanges).startGid
+      || (builtins.head config.users.users.jenkins-agent.subGidRanges).startGid
+        >= (builtins.head config.users.users.containers.subGidRanges).startGid
+          + (builtins.head config.users.users.containers.subGidRanges).count))
 
   (assertEqual
     "Container deployment helper is installed in the system profile"
@@ -102,6 +109,12 @@ with helpers;
       config.services.caddy.virtualHosts))
 
   (assertEqual
+    "Jenkins deployment pipeline selects the isolated build agent"
+    true
+    (lib.hasInfix "agent { label 'homelab-podman' }" deploymentPipeline
+      && !(lib.hasInfix "agent any" deploymentPipeline)))
+
+  (assertEqual
     "Jenkins deployment pipeline resolves sudo through the NixOS wrapper path"
     true
     (lib.hasInfix "SUDO = '/run/wrappers/bin/sudo'" deploymentPipeline
@@ -116,11 +129,12 @@ with helpers;
       && lib.hasInfix "\"--collect\"" deploymentLauncher))
 
   (assertEqual
-    "Jenkins receives only the named container deployment helper"
+    "Only the build agent receives the named container deployment helper"
     true
     (builtins.any
       (rule:
-        builtins.elem "jenkins" (rule.users or [ ])
+        builtins.elem "jenkins-agent" (rule.users or [ ])
+        && !(builtins.elem "jenkins" (rule.users or [ ]))
         && builtins.any
           (command:
             lib.hasInfix
