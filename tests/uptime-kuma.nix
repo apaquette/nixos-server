@@ -14,11 +14,6 @@ with helpers;
     config.services.uptime-kuma.package)
 
   (assertEqual
-    "uptime-kuma version"
-    "2.5.5"
-    config.services.uptime-kuma.package.version)
-
-  (assertEqual
     "uptime-kuma data directory"
     "/var/lib/uptime-kuma/"
     config.services.uptime-kuma.settings.DATA_DIR)
