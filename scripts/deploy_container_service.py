@@ -60,12 +60,20 @@ def validate_release(release: str) -> str:
     return release
 
 
-def validate_manifest(app_id: str, raw: object, *, namespace: str = SITE_NAMESPACE) -> dict:
+def validate_manifest(
+    app_id: str,
+    raw: object,
+    *,
+    namespace: str = SITE_NAMESPACE,
+    allow_derived_hostname: bool = False,
+) -> dict:
     validate_app_id(app_id)
     if not isinstance(raw, dict):
         raise DeploymentError("Deployment manifest must be a JSON object.")
 
     allowed = {"image", "container_port", "host_port", "health_path", "persistent_data"}
+    if allow_derived_hostname:
+        allowed.add("hostname")
     unknown = set(raw) - allowed
     if unknown:
         raise DeploymentError(f"Unsupported manifest fields: {', '.join(sorted(unknown))}")
@@ -75,6 +83,8 @@ def validate_manifest(app_id: str, raw: object, *, namespace: str = SITE_NAMESPA
     if len(labels) < 2 or not all(label_pattern.fullmatch(label) for label in labels):
         raise DeploymentError("Application namespace must be a valid DNS domain.")
     hostname = f"{app_id}.{namespace}"
+    if allow_derived_hostname and raw.get("hostname", hostname) != hostname:
+        raise DeploymentError("Derived hostname does not match the application's configured namespace.")
 
     image = raw.get("image")
     if not isinstance(image, str) or not IMAGE_PATTERN.fullmatch(image):
@@ -113,7 +123,7 @@ def validate_manifest(app_id: str, raw: object, *, namespace: str = SITE_NAMESPA
 
 def quadlet_config(app_id: str, manifest: dict) -> str:
     validate_app_id(app_id)
-    data = validate_manifest(app_id, manifest)
+    data = validate_manifest(app_id, manifest, allow_derived_hostname=True)
     lines = [
         "[Unit]",
         f"Description=Managed application service {app_id}",
@@ -152,7 +162,7 @@ def quadlet_config(app_id: str, manifest: dict) -> str:
 
 def caddy_service_config(app_id: str, manifest: dict) -> str:
     validate_app_id(app_id)
-    data = validate_manifest(app_id, manifest)
+    data = validate_manifest(app_id, manifest, allow_derived_hostname=True)
     lines = [
         f"{data['hostname']} {{",
         f"    reverse_proxy 127.0.0.1:{data['host_port']} {{",
