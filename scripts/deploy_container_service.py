@@ -6,10 +6,10 @@ from __future__ import annotations
 import argparse
 import fcntl
 import grp
+import hashlib
 import json
 import os
 import re
-import shutil
 import stat
 import subprocess
 import sys
@@ -21,17 +21,18 @@ APP_ROOT = Path("/var/lib/container-apps")
 INCOMING_ROOT = Path("/var/lib/container-service-deploy/incoming")
 QUADLET_ROOT = Path("/etc/containers/systemd")
 SITES_ROOT = Path("/var/lib/caddy/sites-enabled")
-SITE_NAMESPACE = "apps.alexpaquette.dev"
+SITE_NAMESPACE = os.environ.get("SITE_NAMESPACE", "apps.alexpaquette.dev")
 MAX_MANIFEST_BYTES = 64 * 1024
 APP_ID_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$")
-RELEASE_PATTERN = re.compile(r"^[0-9a-f]{7,40}$")
+RELEASE_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 IMAGE_PATTERN = re.compile(
     r"^[a-z0-9.-]+(?::[1-9][0-9]{0,4})?/"
     r"[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*"
     r"@sha256:[0-9a-f]{64}$"
 )
 HEALTH_PATH_PATTERN = re.compile(r"^/(?:[A-Za-z0-9._~/-]+)?$")
-MEMORY_PATTERN = re.compile(r"^[1-9][0-9]*(?:K|M|G|KiB|MiB|GiB)$")
+MEMORY_MAX = "512M"
+CPU_QUOTA = "100%"
 HOST_PORT_MIN = 20000
 HOST_PORT_MAX = 29999
 SYSTEMCTL = "/run/current-system/sw/bin/systemctl"
@@ -55,7 +56,7 @@ def service_unit_name(app_id: str) -> str:
 
 def validate_release(release: str) -> str:
     if not RELEASE_PATTERN.fullmatch(release):
-        raise DeploymentError("Release identifier must contain 7-40 lowercase hexadecimal characters.")
+        raise DeploymentError("Release identifier must contain 64 lowercase hexadecimal characters.")
     return release
 
 
@@ -64,24 +65,16 @@ def validate_manifest(app_id: str, raw: object, *, namespace: str = SITE_NAMESPA
     if not isinstance(raw, dict):
         raise DeploymentError("Deployment manifest must be a JSON object.")
 
-    allowed = {
-        "hostname",
-        "image",
-        "container_port",
-        "host_port",
-        "health_path",
-        "persistent_data",
-        "secrets_file",
-        "memory_max",
-        "cpu_quota",
-    }
+    allowed = {"image", "container_port", "host_port", "health_path", "persistent_data"}
     unknown = set(raw) - allowed
     if unknown:
         raise DeploymentError(f"Unsupported manifest fields: {', '.join(sorted(unknown))}")
 
-    hostname = raw.get("hostname")
-    if not isinstance(hostname, str) or hostname != f"{app_id}.{namespace}":
-        raise DeploymentError("Hostname must match the application's assigned namespace hostname.")
+    labels = namespace.split(".") if isinstance(namespace, str) else []
+    label_pattern = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+    if len(labels) < 2 or not all(label_pattern.fullmatch(label) for label in labels):
+        raise DeploymentError("Application namespace must be a valid DNS domain.")
+    hostname = f"{app_id}.{namespace}"
 
     image = raw.get("image")
     if not isinstance(image, str) or not IMAGE_PATTERN.fullmatch(image):
@@ -105,17 +98,8 @@ def validate_manifest(app_id: str, raw: object, *, namespace: str = SITE_NAMESPA
             raise DeploymentError("Health path must be a simple absolute URL path.")
 
     persistent_data = raw.get("persistent_data", False)
-    secrets_file = raw.get("secrets_file", False)
-    if type(persistent_data) is not bool or type(secrets_file) is not bool:
-        raise DeploymentError("persistent_data and secrets_file must be boolean values.")
-
-    memory_max = raw.get("memory_max", "512M")
-    if not isinstance(memory_max, str) or not MEMORY_PATTERN.fullmatch(memory_max):
-        raise DeploymentError("memory_max must be a positive systemd memory value such as 512M or 2G.")
-
-    cpu_quota = raw.get("cpu_quota", 100)
-    if type(cpu_quota) is not int or not 10 <= cpu_quota <= 400:
-        raise DeploymentError("cpu_quota must be an integer percentage from 10 through 400.")
+    if type(persistent_data) is not bool:
+        raise DeploymentError("persistent_data must be a boolean value.")
 
     return {
         "hostname": hostname,
@@ -124,9 +108,6 @@ def validate_manifest(app_id: str, raw: object, *, namespace: str = SITE_NAMESPA
         "host_port": host_port,
         "health_path": health_path,
         "persistent_data": persistent_data,
-        "secrets_file": secrets_file,
-        "memory_max": memory_max,
-        "cpu_quota": cpu_quota,
     }
 
 
@@ -150,8 +131,6 @@ def quadlet_config(app_id: str, manifest: dict) -> str:
     ]
     if data["persistent_data"]:
         lines.append(f"Volume={APP_ROOT / app_id / 'data'}:/data:U")
-    if data["secrets_file"]:
-        lines.append(f"EnvironmentFile={APP_ROOT / app_id / 'secrets.env'}")
     lines.extend(
         [
             "",
@@ -159,8 +138,8 @@ def quadlet_config(app_id: str, manifest: dict) -> str:
             "Restart=always",
             "RestartSec=5s",
             "TimeoutStartSec=900",
-            f"MemoryMax={data['memory_max']}",
-            f"CPUQuota={data['cpu_quota']}%",
+            f"MemoryMax={MEMORY_MAX}",
+            f"CPUQuota={CPU_QUOTA}",
             "TasksMax=256",
             "",
             "[Install]",
@@ -190,7 +169,12 @@ def caddy_service_config(app_id: str, manifest: dict) -> str:
     return "\n".join(lines)
 
 
-def _read_json_file(path: Path, *, max_bytes: int = MAX_MANIFEST_BYTES) -> object:
+def _read_json_file(
+    path: Path,
+    *,
+    expected_sha256: str | None = None,
+    max_bytes: int = MAX_MANIFEST_BYTES,
+) -> object:
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     descriptor = os.open(path, flags)
     with os.fdopen(descriptor, "rb") as handle:
@@ -202,6 +186,8 @@ def _read_json_file(path: Path, *, max_bytes: int = MAX_MANIFEST_BYTES) -> objec
         content = handle.read(max_bytes + 1)
     if len(content) > max_bytes:
         raise DeploymentError("Manifest exceeds the size limit.")
+    if expected_sha256 is not None and hashlib.sha256(content).hexdigest() != expected_sha256:
+        raise DeploymentError("Manifest SHA-256 does not match the release identifier.")
     try:
         return json.loads(content)
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -328,9 +314,6 @@ def _activate(
     if manifest["persistent_data"]:
         data_directory = app_directory / "data"
         _ensure_directory(data_directory, owner_uid, group_gid, 0o750)
-    if manifest["secrets_file"]:
-        _validate_secret_file(app_directory, owner_uid=owner_uid)
-
     _atomic_write(
         quadlet_root / f"{service_unit_name(app_id)}.container",
         quadlet_config(app_id, manifest),
@@ -439,7 +422,11 @@ def deploy(
         caddy_gid = grp.getgrnam("caddy").gr_gid
 
     manifest_path = incoming_root / f"{app_id}-{release}.json"
-    manifest = validate_manifest(app_id, _read_json_file(manifest_path), namespace=namespace)
+    manifest = validate_manifest(
+        app_id,
+        _read_json_file(manifest_path, expected_sha256=release),
+        namespace=namespace,
+    )
     app_directory = app_root / app_id
     releases_directory = app_directory / "releases"
     quadlet_file = quadlet_root / f"{service_unit_name(app_id)}.container"
@@ -473,15 +460,18 @@ def deploy(
                     raise DeploymentError("Existing Caddy site differs from the managed application definition.")
 
             _check_host_port(app_id, manifest["host_port"], quadlet_root)
-            if manifest["secrets_file"]:
-                _validate_secret_file(app_directory, owner_uid=owner_uid)
-
             release_file = releases_directory / f"{release}.json"
-            serialized = json.dumps(manifest, sort_keys=True, indent=2) + "\n"
-            if release_file.exists():
+            stored_manifest = {key: value for key, value in manifest.items() if key != "hostname"}
+            serialized = json.dumps(stored_manifest, sort_keys=True, indent=2) + "\n"
+            release_file_created = not release_file.exists()
+            if not release_file_created:
                 if release_file.is_symlink() or release_file.read_text(encoding="utf-8") != serialized:
                     raise DeploymentError("Release identifier already exists with different deployment metadata.")
-            else:
+
+            # Pull before recording the release. A registry failure must not
+            # leave an inactive manifest in the release history.
+            pull_image(manifest["image"])
+            if release_file_created:
                 _atomic_write(
                     release_file,
                     serialized,
@@ -490,7 +480,6 @@ def deploy(
                     mode=0o640,
                 )
 
-            pull_image(manifest["image"])
             try:
                 _set_current(app_directory, release)
                 _activate(
@@ -523,7 +512,7 @@ def deploy(
                     raise DeploymentError(
                         f"{error}; restoring the previous application also failed: {rollback_error}"
                     ) from error
-                if previous is None:
+                if release_file_created:
                     release_file.unlink(missing_ok=True)
                 raise DeploymentError(str(error)) from error
 
