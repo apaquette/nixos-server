@@ -43,6 +43,10 @@ class DeploymentError(RuntimeError):
     """Raised when an application deployment cannot be completed safely."""
 
 
+class DeploymentRecoveryError(DeploymentError):
+    """Raised when an operation fails and its previous state cannot be restored."""
+
+
 def validate_app_id(app_id: str) -> str:
     if not APP_ID_PATTERN.fullmatch(app_id) or app_id in {"current", "releases"}:
         raise DeploymentError("Invalid application identifier.")
@@ -306,7 +310,6 @@ def _activate(
     app_directory: Path,
     owner_uid: int = 0,
     group_gid: int = 0,
-    quadlet_gid: int = 0,
     caddy_gid: int | None = None,
     run_command: Callable[[list[str]], None] = _run_command,
 ) -> None:
@@ -319,7 +322,7 @@ def _activate(
         quadlet_root / f"{service_unit_name(app_id)}.container",
         quadlet_config(app_id, manifest),
         owner_uid=owner_uid,
-        group_gid=quadlet_gid,
+        group_gid=group_gid,
         mode=0o644,
     )
     _atomic_write(
@@ -372,7 +375,6 @@ def _restore_previous(
         app_directory=app_directory,
         owner_uid=owner_uid,
         group_gid=group_gid,
-        quadlet_gid=group_gid,
         caddy_gid=caddy_gid,
         run_command=run_command,
     )
@@ -403,7 +405,6 @@ def _activate_release(
             app_directory=app_directory,
             owner_uid=owner_uid,
             group_gid=group_gid,
-            quadlet_gid=group_gid,
             caddy_gid=caddy_gid,
             run_command=run_command,
         )
@@ -422,7 +423,7 @@ def _activate_release(
                 run_command=run_command,
             )
         except Exception as recovery_error:
-            raise DeploymentError(
+            raise DeploymentRecoveryError(
                 f"{error}; restoring the previous application also failed: {recovery_error}"
             ) from error
         raise DeploymentError(str(error)) from error
@@ -546,8 +547,8 @@ def deploy(
                     pull_image=pull_image,
                     run_command=run_command,
                 )
-            except DeploymentError:
-                if release_file_created:
+            except DeploymentError as error:
+                if release_file_created and not isinstance(error, DeploymentRecoveryError):
                     release_file.unlink(missing_ok=True)
                 raise
 
@@ -691,7 +692,7 @@ def undeploy(
                         run_command=run_command,
                     )
                 except Exception as recovery_error:
-                    raise DeploymentError(
+                    raise DeploymentRecoveryError(
                         f"{error}; restoring the application also failed: {recovery_error}"
                     ) from error
                 raise DeploymentError(f"{error}; the previous deployment was restored.") from error

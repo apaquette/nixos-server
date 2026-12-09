@@ -344,6 +344,30 @@ class ContainerServiceHelperTests(unittest.TestCase):
         self.assertIn("127.0.0.1:20001", (self.sites / "demo.caddy").read_text())
         self.assertFalse((self.app_root / "demo" / "releases" / f"{second}.json").exists())
 
+    def test_failed_recovery_keeps_manifest_for_the_current_release(self) -> None:
+        first, _ = self.stage(self.manifest(host_port=20001, letter="a"))
+        deploy("demo", first, **self.deploy_kwargs())
+        second, _ = self.stage(self.manifest(host_port=20002, letter="b"))
+        restart_attempts = 0
+
+        def fail_activation_and_recovery(command: list[str]) -> None:
+            nonlocal restart_attempts
+            self.commands.append(command)
+            if command[1:] == ["restart", "application-demo.service"]:
+                restart_attempts += 1
+                if restart_attempts <= 2:
+                    raise DeploymentError("simulated restart failure")
+
+        options = self.deploy_kwargs()
+        options["run_command"] = fail_activation_and_recovery
+        with self.assertRaisesRegex(DeploymentError, "restoring the previous application also failed"):
+            deploy("demo", second, **options)
+
+        # Recovery changed the current pointer before service activation failed.
+        # Keep the new manifest so it remains possible to identify that state.
+        self.assertEqual(current("demo", app_root=self.app_root), first)
+        self.assertTrue((self.app_root / "demo" / "releases" / f"{second}.json").is_file())
+
     def test_failed_caddy_reload_restores_previous_working_release(self) -> None:
         first, _ = self.stage(self.manifest(host_port=20001, letter="a"))
         deploy("demo", first, **self.deploy_kwargs())
