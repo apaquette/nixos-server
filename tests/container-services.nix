@@ -9,6 +9,12 @@ with helpers;
 
   (assertEqual "Podman runtime is enabled" true config.virtualisation.podman.enable)
 
+  (assertEqual
+    "Jenkins staging uses a group without an extra service account"
+    true
+    (builtins.hasAttr "jenkins-deploy" config.users.groups
+      && !(builtins.hasAttr "jenkins-deploy" config.users.users)))
+
   (assertContains
     "Jenkins can stage application deployment manifests"
     "jenkins-deploy"
