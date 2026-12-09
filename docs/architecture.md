@@ -96,6 +96,19 @@ dnsmasq derives local DNS records from active service contracts in `server.servi
 
 Internal service names resolve to the host on the local network, while Caddy handles the corresponding HTTP/TLS routing.
 
+### Application deployment platform
+
+Every user application, including static frontends, is delivered as an OCI image. NixOS provisions Podman, the Quadlet systemd generator, generic application storage, the runtime Caddy import directory, and a restricted deployment helper once. Jenkins builds images with rootless Podman, pushes them to a registry, and deploys immutable image digests through that helper.
+
+Rootful Podman runs each application as a systemd-managed Quadlet service. The helper writes a deployment-specific `.container` definition and a Caddy reverse-proxy snippet outside the Nix store. Each application listens on a unique host port bound only to loopback; host Caddy provides TLS termination and reverse-proxies requests to that port.
+
+Static frontend images use a multi-stage build. A build stage produces the static assets, and the final image contains a lightweight Caddy server configured for static file serving and client-side route fallback. Server-side images contain their own runtime and application process. From the host platform's perspective, both are ordinary HTTP containers with the same image-pull, lifecycle, health-check, and rollback contract.
+
+Jenkins builds as an unprivileged account with its own subordinate UID/GID range. Rootful Podman allocates separate `UserNS=auto` mappings from a dedicated non-login `containers` account; that allocation pool does not overlap Jenkins' build range. Jenkins cannot access the rootful Podman socket or write Quadlet files, Caddy configuration, release metadata, application data, or secrets directly. Its only privileged operation is invoking the named deployment helper. The Jenkins systemd sandbox is relaxed in specific areas required for rootless user namespaces and delegated cgroups, so only trusted repositories and reviewed production branches should be allowed to deploy.
+
+The application namespace is `apps.alexpaquette.dev`. A Namecheap `apps-origin` A + Dynamic DNS record supplies the changing public IPv4 address. The nested `*.apps` CNAME remains a manual prerequisite until Namecheap support is validated. dnsmasq maps the application namespace to the homelab LAN address for local access.
+
+The initial contract supports one Linux OCI image, one HTTP listener, one Caddy hostname, one reserved loopback port, one optional `/data` volume, and one optional environment file per application. It does not currently implement multi-container stacks, arbitrary TCP/UDP ingress, database provisioning, automatic persistent-data backups, or secret rotation. See [Application Deployment Platform](application-deployment.md) for the full contract and operational limitations.
 ### Caddy
 
 Caddy is the single reverse-proxy entry point for HTTP services.
@@ -118,7 +131,7 @@ LAN-only Caddy routes combine `tls internal` with an explicit remote-source matc
 
 ## Application services
 
-Applications are managed as native NixOS services.
+Core infrastructure and established homelab services are managed as native NixOS services. User applications can additionally be deployed through the static-site and container-service backends described above.
 
 Representative service groups include:
 
@@ -128,6 +141,7 @@ Representative service groups include:
 | File and media   | Nextcloud, Immich, Jellyfin                  |
 | Media automation | Sonarr, Radarr, Prowlarr, qBittorrent, Seerr |
 | Development      | Jenkins                                      |
+| Application workloads | Static frontend and server-side OCI images managed by Podman/Quadlet | Jenkins deployment platform |
 | Monitoring       | Beszel, Uptime Kuma, ntfy, Cockpit, Homepage |
 | Game hosting     | Minecraft                                    |
 

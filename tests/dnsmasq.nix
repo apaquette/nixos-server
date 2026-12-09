@@ -54,6 +54,7 @@ with helpers;
   (assertEqual
     "dnsmasq local DNS entries for enabled HTTP and direct services"
     [
+      "/apps.alexpaquette.dev/${config.server.network.lanAddress}"
       "/beszel.alexpaquette.dev/${config.server.network.lanAddress}"
       "/cloud.alexpaquette.dev/${config.server.network.lanAddress}"
       "/cockpit.alexpaquette.dev/${config.server.network.lanAddress}"

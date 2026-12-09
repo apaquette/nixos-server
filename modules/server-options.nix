@@ -80,6 +80,24 @@ in
     };
   };
 
+  options.server.applications = {
+    enable = mkOption {
+      type = types.bool;
+      default = false;
+      description = "Whether this host provides Jenkins-managed application deployments.";
+    };
+    domain = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      description = "DNS namespace used for Jenkins-managed application hostnames.";
+    };
+    originHostname = mkOption {
+      type = types.str;
+      default = "apps-origin";
+      description = "Namecheap Dynamic DNS host label used as the application CNAME target.";
+    };
+  };
+
   options.server.services = mkOption {
     type = types.attrsOf (types.submodule {
       options = {

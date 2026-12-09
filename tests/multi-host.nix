@@ -7,6 +7,22 @@ let
   assertions = [
     {
       assertion =
+        !testHost.server.applications.enable
+        && testHost.server.applications.domain == null
+        && !(builtins.elem
+          "d /var/lib/container-apps 0755 root root - -"
+          testHost.systemd.tmpfiles.rules)
+        && !(builtins.elem
+          "d /var/lib/container-service-deploy/incoming 2770 jenkins jenkins-deploy - -"
+          testHost.systemd.tmpfiles.rules)
+        && !(lib.hasInfix
+          "import /var/lib/caddy/sites-enabled/*.caddy"
+          (testHost.services.caddy.extraConfig or ""));
+      message = "The OCI application deployment capability must remain absent from hosts that do not import the capability module.";
+    }
+
+    {
+      assertion =
         builtins.isString production.system.build.toplevel.drvPath
         && builtins.isString testHost.system.build.toplevel.drvPath;
       message = "Both host configurations must evaluate to NixOS system derivations.";

@@ -11,10 +11,12 @@ let
     (service: service.hostname)
     (builtins.attrValues publicServices);
 
-  domainLabels = lib.sort builtins.lessThan
-    (map
+  domainLabels = lib.sort builtins.lessThan (
+    map
       (hostname: lib.removeSuffix ".${publicDomain}" hostname)
-      publicHostnames);
+      publicHostnames
+    ++ lib.optional config.server.applications.enable config.server.applications.originHostname
+  );
 in
 {
   config = lib.mkMerge [

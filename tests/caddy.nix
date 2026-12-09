@@ -1,8 +1,15 @@
-{ config, helpers, ... }:
+{ config, lib, helpers, ... }:
 
 with helpers;
 
 [
+  (assertEqual
+    "Caddy imports deployment-managed static-site configurations"
+    true
+    (lib.hasInfix
+      "import /var/lib/caddy/sites-enabled/*.caddy"
+      config.services.caddy.extraConfig))
+
   (assertEqual
     "Caddy enabled"
     true

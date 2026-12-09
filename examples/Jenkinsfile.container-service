@@ -1,0 +1,239 @@
+pipeline {
+    agent any
+
+    options {
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+        timestamps()
+        buildDiscarder(logRotator(numToKeepStr: '15'))
+    }
+
+    triggers {
+        // Jenkins remains LAN-only; polling avoids exposing a webhook endpoint.
+        pollSCM('H/5 * * * *')
+    }
+
+    environment {
+        APP_ID = 'example-api'
+        APP_DOMAIN = 'apps.alexpaquette.dev'
+        REGISTRY = 'ghcr.io'
+        IMAGE_REPOSITORY = 'ghcr.io/apaquette/example-api'
+        CONTAINER_PORT = '8080'
+        HOST_PORT = '20002'
+        HEALTH_PATH = '/health'
+        SMOKE_TEST_PATH = ''  // Optional SPA route, e.g. '/__deployment_route_check'
+        PERSISTENT_DATA = 'false'
+        INCOMING_DIR = '/var/lib/container-service-deploy/incoming'
+        SUDO = '/run/wrappers/bin/sudo'
+        DEPLOY_HELPER = '/run/current-system/sw/bin/deploy-container-service'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+                script {
+                    env.RELEASE_COMMIT = sh(
+                        script: 'git rev-parse HEAD',
+                        returnStdout: true
+                    ).trim()
+                    if (!(env.RELEASE_COMMIT ==~ /[0-9a-f]{40}/)) {
+                        error('Expected a full Git commit SHA.')
+                    }
+                    env.IMAGE_TAG = "${env.IMAGE_REPOSITORY}:${env.RELEASE_COMMIT}"
+                    env.APP_HOST = "${env.APP_ID}.${env.APP_DOMAIN}"
+                }
+            }
+        }
+
+        stage('Verify build tools') {
+            steps {
+                sh '''
+                    set -eu
+                    podman --version
+                    git --version
+                    curl --version
+                '''
+            }
+        }
+
+        stage('Deployment preflight') {
+            steps {
+                script {
+                    sh '''
+                        set -eu
+                        test -d "$INCOMING_DIR"
+                        test -c /dev/net/tun
+                        test -x "$SUDO"
+                        test -x "$DEPLOY_HELPER"
+
+                        probe="$(mktemp "$INCOMING_DIR/.jenkins-preflight.XXXXXX")"
+                        trap 'rm -f "$probe"' EXIT
+                    '''
+
+                    env.PREVIOUS_RELEASE = sh(
+                        script: '"$SUDO" -n "$DEPLOY_HELPER" current "$APP_ID"',
+                        returnStdout: true
+                    ).trim()
+                    env.DEPLOY_SUCCEEDED = 'false'
+                }
+            }
+        }
+
+        stage('Build and push OCI image') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'ghcr-publish',
+                        usernameVariable: 'REGISTRY_USERNAME',
+                        passwordVariable: 'REGISTRY_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+                        printf '%s' "$REGISTRY_TOKEN" |
+                          podman login "$REGISTRY" \
+                            --username "$REGISTRY_USERNAME" \
+                            --password-stdin
+
+                        podman build \
+                          --pull=always \
+                          --format oci \
+                          --uts=host \
+                          --tag "$IMAGE_TAG" \
+                          .
+
+                        podman push \
+                          --digestfile image.digest \
+                          "$IMAGE_TAG"
+
+                        DIGEST="$(cat image.digest)"
+                        case "$DIGEST" in
+                          sha256:[0-9a-f][0-9a-f]*) ;;
+                          *) echo "Registry did not return a SHA-256 image digest." >&2; exit 1 ;;
+                        esac
+
+                        printf '%s@%s' "$IMAGE_REPOSITORY" "$DIGEST" > image.reference
+                    '''
+                }
+                script {
+                    env.IMMUTABLE_IMAGE = readFile('image.reference').trim()
+                    if (!(env.IMMUTABLE_IMAGE ==~ /.+@sha256:[0-9a-f]{64}/)) {
+                        error('The published image reference is not digest-pinned.')
+                    }
+                }
+            }
+        }
+
+        stage('Create deployment manifest') {
+            steps {
+                script {
+                    if (!(env.PERSISTENT_DATA in ['true', 'false'])) {
+                        error("PERSISTENT_DATA must be 'true' or 'false'.")
+                    }
+
+                    def manifest = [
+                        image: env.IMMUTABLE_IMAGE,
+                        container_port: env.CONTAINER_PORT.toInteger(),
+                        host_port: env.HOST_PORT.toInteger(),
+                        health_path: env.HEALTH_PATH?.trim() ? env.HEALTH_PATH.trim() : null,
+                        persistent_data: env.PERSISTENT_DATA == 'true'
+                    ]
+                    def manifestJson = groovy.json.JsonOutput.prettyPrint(
+                        groovy.json.JsonOutput.toJson(manifest)
+                    ) + "\n"
+                    writeFile file: 'deployment-manifest.json', text: manifestJson
+
+                    env.RELEASE_ID = sh(
+                        script: 'sha256sum deployment-manifest.json | cut -d " " -f 1',
+                        returnStdout: true
+                    ).trim()
+                    if (!(env.RELEASE_ID ==~ /[0-9a-f]{64}/)) {
+                        error('Expected a SHA-256 deployment release identifier.')
+                    }
+
+                    sh '''
+                        set -eu
+                        destination="${INCOMING_DIR}/${APP_ID}-${RELEASE_ID}.json"
+                        temporary="${destination}.tmp"
+                        install -m 0640 deployment-manifest.json "$temporary"
+                        mv -f "$temporary" "$destination"
+                        test -s "$destination"
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                sh '''
+                    set -eu
+                    "$SUDO" -n "$DEPLOY_HELPER" deploy "$APP_ID" "$RELEASE_ID"
+                '''
+                script {
+                    env.DEPLOY_SUCCEEDED = 'true'
+                }
+            }
+        }
+
+        stage('Smoke test') {
+            steps {
+                sh '''
+                    set -eu
+                    curl \
+                      --fail \
+                      --silent \
+                      --show-error \
+                      --location \
+                      --retry 12 \
+                      --retry-delay 5 \
+                      --retry-all-errors \
+                      "https://${APP_HOST}${HEALTH_PATH}" \
+                      -o /dev/null
+
+                    if [ -n "${SMOKE_TEST_PATH:-}" ]; then
+                      curl \
+                        --fail \
+                        --silent \
+                        --show-error \
+                        --location \
+                        "https://${APP_HOST}${SMOKE_TEST_PATH}" \
+                        -o /dev/null
+                    fi
+                '''
+            }
+        }
+    }
+
+    post {
+        failure {
+            script {
+                if (env.DEPLOY_SUCCEEDED == 'true' && env.PREVIOUS_RELEASE?.trim()) {
+                    echo "Deployment or smoke test failed; restoring ${env.PREVIOUS_RELEASE}."
+                    sh '''
+                        "$SUDO" -n "$DEPLOY_HELPER" rollback "$APP_ID" "$PREVIOUS_RELEASE"
+                    '''
+                } else if (env.DEPLOY_SUCCEEDED == 'true') {
+                    echo 'First deployment failed; removing the newly registered service.'
+                    sh '''
+                        "$SUDO" -n "$DEPLOY_HELPER" undeploy "$APP_ID"
+                    '''
+                }
+            }
+        }
+        always {
+            sh '''
+                set +e
+                if [ -n "${RELEASE_ID:-}" ]; then
+                    rm -f "${INCOMING_DIR}/${APP_ID}-${RELEASE_ID}.json" \
+                          "${INCOMING_DIR}/${APP_ID}-${RELEASE_ID}.json.tmp"
+                fi
+                rm -f image.digest image.reference deployment-manifest.json
+                if [ -n "${IMAGE_TAG:-}" ]; then
+                    podman image rm "$IMAGE_TAG" >/dev/null 2>&1 || true
+                fi
+                podman logout "$REGISTRY" >/dev/null 2>&1 || true
+            '''
+        }
+    }
+}

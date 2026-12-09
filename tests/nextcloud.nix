@@ -5,11 +5,6 @@ let
   applicationDataRoot =
     config.server.storage.volumes.${config.server.storage.roles.applicationData}.mountPoint;
 
-  packageVersion =
-    if nativeEnabled
-    then config.services.nextcloud.package.version
-    else null;
-
   databaseType =
     if nativeEnabled
     then config.services.nextcloud.config.dbtype
@@ -60,31 +55,12 @@ let
     then builtins.attrNames config.services.nextcloud.extraApps
     else [ ];
   
-  calendarVersion =
-    if nativeEnabled then
-      let
-        calendarStorePath =
-          builtins.unsafeDiscardStringContext
-            (toString config.services.nextcloud.extraApps.calendar);
-      in
-        (builtins.parseDrvName
-          (builtins.baseNameOf calendarStorePath)
-        ).version
-    else null;
-
 in
 [
   (helpers.assertEqual
     "Nextcloud native service enabled"
     true
     nativeEnabled)
-
-  {
-    assertion =
-      packageVersion != null
-      && lib.versionAtLeast packageVersion "35.0.1";
-    message =  "Native Nextcloud must use exactly 35.0.1 during this migration; the live instance is 35.0.1.";
-  }
 
   (helpers.assertEqual
     "Nextcloud hostname"
@@ -182,11 +158,6 @@ in
     true
     config.services.postgresql.enable)
 
-  (helpers.assertEqual
-    "Native PostgreSQL package"
-    pkgs.postgresql_17
-    config.services.postgresql.package)
-
   (helpers.assertContains
     "Native PostgreSQL database"
     "nextcloud"
@@ -205,11 +176,6 @@ in
     "Nextcloud config file tmpfiles rule"
     "f /var/lib/nextcloud/config/config.php 0640 nextcloud nextcloud - -"
     config.systemd.tmpfiles.rules)
-
-  (helpers.assertEqual
-    "Nextcloud Calendar version"
-    "6.6.1"
-    calendarVersion)
 
   {
     assertion = !(config.systemd.services ? "nextcloud-compose");

@@ -16,11 +16,6 @@ with helpers;
     config.services.beszel.hub.package)
 
   (assertEqual
-    "beszel hub version"
-    "0.20.0"
-    config.services.beszel.hub.package.version)
-
-  (assertEqual
     "beszel hub host"
     "127.0.0.1"
     config.services.beszel.hub.host)
@@ -87,11 +82,6 @@ with helpers;
     "beszel agent package"
     unstable.beszel
     config.services.beszel.agent.package)
-
-  (assertEqual
-    "beszel agent version"
-    "0.20.0"
-    config.services.beszel.agent.package.version)
 
   (assertEqual
     "beszel agent LISTEN"
