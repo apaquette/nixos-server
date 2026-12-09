@@ -16,7 +16,6 @@
       pkgs.gnutar
       pkgs.gzip
       pkgs.coreutils
-      pkgs.python3
       config.virtualisation.podman.package
       pkgs.fuse-overlayfs
       pkgs.slirp4netns
