@@ -378,6 +378,56 @@ def _restore_previous(
     )
 
 
+def _activate_release(
+    app_id: str,
+    release: str,
+    manifest: dict,
+    previous: str | None,
+    *,
+    app_directory: Path,
+    quadlet_root: Path,
+    sites_root: Path,
+    owner_uid: int,
+    group_gid: int,
+    caddy_gid: int,
+    pull_image: Callable[[str], None],
+    run_command: Callable[[list[str]], None],
+) -> None:
+    try:
+        _set_current(app_directory, release)
+        _activate(
+            app_id,
+            manifest,
+            quadlet_root=quadlet_root,
+            sites_root=sites_root,
+            app_directory=app_directory,
+            owner_uid=owner_uid,
+            group_gid=group_gid,
+            quadlet_gid=group_gid,
+            caddy_gid=caddy_gid,
+            run_command=run_command,
+        )
+    except Exception as error:
+        try:
+            _restore_previous(
+                app_id,
+                app_directory,
+                previous,
+                quadlet_root=quadlet_root,
+                sites_root=sites_root,
+                owner_uid=owner_uid,
+                group_gid=group_gid,
+                caddy_gid=caddy_gid,
+                pull_image=pull_image,
+                run_command=run_command,
+            )
+        except Exception as recovery_error:
+            raise DeploymentError(
+                f"{error}; restoring the previous application also failed: {recovery_error}"
+            ) from error
+        raise DeploymentError(str(error)) from error
+
+
 def _prune_releases(
     directory: Path,
     current: str,
@@ -482,40 +532,24 @@ def deploy(
                 )
 
             try:
-                _set_current(app_directory, release)
-                _activate(
+                _activate_release(
                     app_id,
+                    release,
                     manifest,
+                    previous,
+                    app_directory=app_directory,
                     quadlet_root=quadlet_root,
                     sites_root=sites_root,
-                    app_directory=app_directory,
                     owner_uid=owner_uid,
                     group_gid=group_gid,
-                    quadlet_gid=group_gid,
                     caddy_gid=caddy_gid,
+                    pull_image=pull_image,
                     run_command=run_command,
                 )
-            except Exception as error:
-                try:
-                    _restore_previous(
-                        app_id,
-                        app_directory,
-                        previous,
-                        quadlet_root=quadlet_root,
-                        sites_root=sites_root,
-                        owner_uid=owner_uid,
-                        group_gid=group_gid,
-                        caddy_gid=caddy_gid,
-                        pull_image=pull_image,
-                        run_command=run_command,
-                    )
-                except Exception as rollback_error:
-                    raise DeploymentError(
-                        f"{error}; restoring the previous application also failed: {rollback_error}"
-                    ) from error
+            except DeploymentError:
                 if release_file_created:
                     release_file.unlink(missing_ok=True)
-                raise DeploymentError(str(error)) from error
+                raise
 
             manifest_path.unlink(missing_ok=True)
             _prune_releases(releases_directory, release, previous)
@@ -560,39 +594,20 @@ def rollback(
                 raise DeploymentError(f"Application has no active release: {app_id}")
             target_manifest = _load_release(app_directory, app_id, release)
             pull_image(target_manifest["image"])
-            try:
-                _set_current(app_directory, release)
-                _activate(
-                    app_id,
-                    target_manifest,
-                    quadlet_root=quadlet_root,
-                    sites_root=sites_root,
-                    app_directory=app_directory,
-                    owner_uid=owner_uid,
-                    group_gid=group_gid,
-                    quadlet_gid=group_gid,
-                    caddy_gid=caddy_gid,
-                    run_command=run_command,
-                )
-            except Exception as error:
-                try:
-                    _restore_previous(
-                        app_id,
-                        app_directory,
-                        previous,
-                        quadlet_root=quadlet_root,
-                        sites_root=sites_root,
-                        owner_uid=owner_uid,
-                        group_gid=group_gid,
-                        caddy_gid=caddy_gid,
-                        pull_image=pull_image,
-                        run_command=run_command,
-                    )
-                except Exception as rollback_error:
-                    raise DeploymentError(
-                        f"{error}; restoring the active application also failed: {rollback_error}"
-                    ) from error
-                raise DeploymentError(str(error)) from error
+            _activate_release(
+                app_id,
+                release,
+                target_manifest,
+                previous,
+                app_directory=app_directory,
+                quadlet_root=quadlet_root,
+                sites_root=sites_root,
+                owner_uid=owner_uid,
+                group_gid=group_gid,
+                caddy_gid=caddy_gid,
+                pull_image=pull_image,
+                run_command=run_command,
+            )
     finally:
         try:
             os.close(lock_fd)
@@ -648,18 +663,38 @@ def undeploy(
             if site_file.read_text(encoding="utf-8") != caddy_service_config(app_id, active_manifest):
                 raise DeploymentError("Existing Caddy site differs from the managed application definition.")
 
-            _restore_previous(
-                app_id,
-                app_directory,
-                None,
-                quadlet_root=quadlet_root,
-                sites_root=sites_root,
-                owner_uid=owner_uid,
-                group_gid=group_gid,
-                caddy_gid=caddy_gid,
-                pull_image=_pull_image,
-                run_command=run_command,
-            )
+            try:
+                _restore_previous(
+                    app_id,
+                    app_directory,
+                    None,
+                    quadlet_root=quadlet_root,
+                    sites_root=sites_root,
+                    owner_uid=owner_uid,
+                    group_gid=group_gid,
+                    caddy_gid=caddy_gid,
+                    pull_image=_pull_image,
+                    run_command=run_command,
+                )
+            except Exception as error:
+                try:
+                    _restore_previous(
+                        app_id,
+                        app_directory,
+                        active_release,
+                        quadlet_root=quadlet_root,
+                        sites_root=sites_root,
+                        owner_uid=owner_uid,
+                        group_gid=group_gid,
+                        caddy_gid=caddy_gid,
+                        pull_image=_pull_image,
+                        run_command=run_command,
+                    )
+                except Exception as recovery_error:
+                    raise DeploymentError(
+                        f"{error}; restoring the application also failed: {recovery_error}"
+                    ) from error
+                raise DeploymentError(f"{error}; the previous deployment was restored.") from error
     finally:
         try:
             os.close(lock_fd)

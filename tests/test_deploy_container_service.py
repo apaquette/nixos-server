@@ -344,6 +344,71 @@ class ContainerServiceHelperTests(unittest.TestCase):
         self.assertIn("127.0.0.1:20001", (self.sites / "demo.caddy").read_text())
         self.assertFalse((self.app_root / "demo" / "releases" / f"{second}.json").exists())
 
+    def test_failed_caddy_reload_restores_previous_working_release(self) -> None:
+        first, _ = self.stage(self.manifest(host_port=20001, letter="a"))
+        deploy("demo", first, **self.deploy_kwargs())
+        second, _ = self.stage(self.manifest(host_port=20002, letter="b"))
+        failed_reload = False
+
+        def fail_caddy_reload_once(command: list[str]) -> None:
+            nonlocal failed_reload
+            self.commands.append(command)
+            if command[1:] == ["reload", "caddy"] and not failed_reload:
+                failed_reload = True
+                raise DeploymentError("simulated Caddy reload failure")
+
+        options = self.deploy_kwargs()
+        options["run_command"] = fail_caddy_reload_once
+        with self.assertRaisesRegex(DeploymentError, "simulated Caddy reload failure"):
+            deploy("demo", second, **options)
+
+        self.assertEqual(current("demo", app_root=self.app_root), first)
+        self.assertIn(self.digest("a"), (self.quadlets / "application-demo.container").read_text())
+        self.assertIn("127.0.0.1:20001", (self.sites / "demo.caddy").read_text())
+        self.assertFalse((self.app_root / "demo" / "releases" / f"{second}.json").exists())
+        self.assertEqual(
+            [command[1:] for command in self.commands[-3:]],
+            [
+                ["daemon-reload"],
+                ["restart", "application-demo.service"],
+                ["reload", "caddy"],
+            ],
+        )
+
+    def test_failed_undeploy_restores_the_active_application(self) -> None:
+        manifest = self.manifest(persistent_data=True)
+        release, _ = self.stage(manifest)
+        deploy("demo", release, **self.deploy_kwargs())
+        failed_reload = False
+
+        def fail_caddy_reload_once(command: list[str]) -> None:
+            nonlocal failed_reload
+            self.commands.append(command)
+            if command[1:] == ["reload", "caddy"] and not failed_reload:
+                failed_reload = True
+                raise DeploymentError("simulated Caddy reload failure")
+
+        with self.assertRaisesRegex(DeploymentError, "previous deployment was restored"):
+            undeploy(
+                "demo",
+                app_root=self.app_root,
+                quadlet_root=self.quadlets,
+                sites_root=self.sites,
+                owner_uid=self.owner_uid,
+                group_gid=self.group_gid,
+                caddy_gid=self.caddy_gid,
+                run_command=fail_caddy_reload_once,
+            )
+
+        self.assertEqual(current("demo", app_root=self.app_root), release)
+        self.assertTrue((self.quadlets / "application-demo.container").is_file())
+        self.assertTrue((self.sites / "demo.caddy").is_file())
+        self.assertTrue((self.app_root / "demo" / "data").is_dir())
+        self.assertIn(
+            ["/run/current-system/sw/bin/systemctl", "restart", "application-demo.service"],
+            self.commands,
+        )
+
     def test_retention_keeps_previous_active_release_for_post_deploy_rollback(self) -> None:
         releases = self.app_root / "demo" / "releases"
         releases.mkdir(parents=True)

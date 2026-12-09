@@ -64,7 +64,6 @@ An image should:
 - listen on the configured container port on all container interfaces (for example, `0.0.0.0`), not only the container's loopback interface;
 - handle termination signals and shut down cleanly;
 - write persistent data only to `/data` when persistence is enabled;
-- read secrets from environment variables when the optional host-managed environment file is enabled;
 - provide a health endpoint when practical.
 
 ### Static frontend images
@@ -148,7 +147,6 @@ Generated services:
 - bind the published port only to `127.0.0.1`;
 - use systemd restart handling and configurable `MemoryMax` and `CPUQuota` limits;
 - can mount an optional persistent host directory at `/data`;
-- can read an optional root-managed environment file.
 
 The host port is not opened to the LAN or Internet. Caddy is the only intended ingress. The container itself is not directly reachable from external clients.
 
