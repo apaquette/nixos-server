@@ -658,6 +658,7 @@ def undeploy(
     owner_uid: int = 0,
     group_gid: int = 0,
     caddy_gid: int | None = None,
+    pull_image: Callable[[str], None] = _pull_image,
     run_command: Callable[[list[str]], None] = _run_command,
 ) -> None:
     """Stop and unregister an application while preserving its data and history."""
@@ -708,7 +709,7 @@ def undeploy(
                     owner_uid=owner_uid,
                     group_gid=group_gid,
                     caddy_gid=caddy_gid,
-                    pull_image=_pull_image,
+                    pull_image=pull_image,
                     run_command=run_command,
                 )
             except Exception as recovery_error:

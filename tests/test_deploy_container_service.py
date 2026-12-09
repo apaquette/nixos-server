@@ -448,10 +448,12 @@ class ContainerServiceHelperTests(unittest.TestCase):
                 owner_uid=self.owner_uid,
                 group_gid=self.group_gid,
                 caddy_gid=self.caddy_gid,
+                pull_image=lambda image: self.pulled.append(image),
                 run_command=fail_caddy_reload_once,
             )
 
         self.assertEqual(current("demo", app_root=self.app_root), release)
+        self.assertEqual(self.pulled, [manifest["image"], manifest["image"]])
         self.assertTrue((self.quadlets / "application-demo.container").is_file())
         self.assertTrue((self.sites / "demo.caddy").is_file())
         self.assertTrue((self.app_root / "demo" / "data").is_dir())
