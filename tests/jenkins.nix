@@ -83,8 +83,22 @@ in
     {
       assertion =
         jenkins.serviceConfig.CapabilityBoundingSet
-        == [ "CAP_SETUID" "CAP_SETGID" "CAP_DAC_OVERRIDE" ];
-      message = "Jenkins must permit the UID/GID mapping helpers to access and write subordinate UID/GID maps";
+        == [ "CAP_SETUID" "CAP_SETGID" "CAP_SETPCAP" ];
+      message = "Jenkins must bound capability-wrapper execution to the UID/GID mapping and ambient-capability setup capabilities";
+    }
+
+    {
+      assertion =
+        !config.security.wrappers.newuidmap.setuid
+        && config.security.wrappers.newuidmap.capabilities == "cap_setuid+ep";
+      message = "newuidmap must use a file-capability wrapper rather than setuid root";
+    }
+
+    {
+      assertion =
+        !config.security.wrappers.newgidmap.setuid
+        && config.security.wrappers.newgidmap.capabilities == "cap_setgid+ep";
+      message = "newgidmap must use a file-capability wrapper rather than setuid root";
     }
 
     {
