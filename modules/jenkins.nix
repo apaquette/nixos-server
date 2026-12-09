@@ -1,5 +1,11 @@
 { config, lib, pkgs, ... }:
 
+let
+  jenkinsUid = toString config.ids.uids.jenkins;
+  jenkinsGid = toString config.ids.gids.jenkins;
+  jenkinsRuntimeDirectory = "/run/user/${jenkinsUid}";
+  deploymentIncomingDirectory = "/var/lib/container-service-deploy/incoming";
+in
 {
   services.jenkins = {
     enable = true;
@@ -56,7 +62,7 @@
 
   systemd.services.jenkins = {
     environment = {
-      XDG_RUNTIME_DIR = "/run/user/${toString config.ids.uids.jenkins}";
+      XDG_RUNTIME_DIR = jenkinsRuntimeDirectory;
     };
 
     serviceConfig = {
@@ -68,10 +74,38 @@
       ProtectControlGroups = lib.mkForce false;
       Delegate = true;
 
-      # Preserve home isolation while exposing only Jenkins's own runtime path.
-      ProtectHome = lib.mkForce "tmpfs";
-      BindPaths = [ "/run/user/${toString config.ids.uids.jenkins}" ];
-      ReadWritePaths = [ "/run/user/${toString config.ids.uids.jenkins}" ];
+      # Rootless image extraction needs a writable /home, but must not see
+      # other users' home directories. Expose only Jenkins's private tmpfs.
+      ProtectHome = lib.mkForce false;
+      TemporaryFileSystem = [
+        "/home:rw,nodev,nosuid,noexec,uid=${jenkinsUid},gid=${jenkinsGid},mode=0700"
+        "/root:ro,nodev,nosuid,noexec,mode=0700"
+        "/run/user:ro,nodev,nosuid,noexec,mode=0755"
+      ];
+
+      # Podman needs its own runtime directory and pasta needs the TUN device.
+      BindPaths = [
+        jenkinsRuntimeDirectory
+        "/dev/net/tun"
+      ];
+
+      # Keep the systemd filesystem sandbox intact while allowing Jenkins to
+      # write only to its state directory, rootless runtime, and manifest inbox.
+      ReadWritePaths = [
+        jenkinsRuntimeDirectory
+        deploymentIncomingDirectory
+      ];
+
+      # Rootless pasta networking uses AF_NETLINK and /dev/net/tun.
+      DeviceAllow = [
+        "/dev/net/tun rw"
+      ];
+      RestrictAddressFamilies = lib.mkForce [
+        "AF_UNIX"
+        "AF_INET"
+        "AF_INET6"
+        "AF_NETLINK"
+      ];
 
       # newuidmap/newgidmap must inspect the target process in /proc. The
       # inherited "invisible" setting hides it from their capability-limited
