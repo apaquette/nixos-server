@@ -56,11 +56,22 @@
       ProtectControlGroups = lib.mkForce false;
       Delegate = true;
 
-      # ProtectHome=true also hides /run/user. Keep home directories hidden
-      # while exposing only Jenkins's own logind runtime directory to Podman.
+      # Preserve home isolation while exposing only Jenkins's own runtime path.
       ProtectHome = lib.mkForce "tmpfs";
       BindPaths = [ "/run/user/${toString config.ids.uids.jenkins}" ];
       ReadWritePaths = [ "/run/user/${toString config.ids.uids.jenkins}" ];
+
+      # newuidmap/newgidmap must inspect the target process in /proc. The
+      # inherited "invisible" setting hides it from their capability-limited
+      # helper processes.
+      ProtectProc = lib.mkForce "default";
+
+      # The NixOS 26.05 mapping wrappers use setuid-root. Permit them to acquire
+      # only the capabilities needed to write subordinate UID/GID mappings.
+      CapabilityBoundingSet = lib.mkForce [
+        "CAP_SETUID"
+        "CAP_SETGID"
+      ];
     };
   };
 
