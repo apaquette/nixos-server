@@ -117,6 +117,10 @@ with helpers;
     ../scripts/deploy_container_service.py)
 
   (helpers.assertPathExists
+    "container service deployment launcher source"
+    ../scripts/deploy_container_service_launcher.py)
+
+  (helpers.assertPathExists
     "React static container example"
     ../examples/Dockerfile.react-project-management)
 
