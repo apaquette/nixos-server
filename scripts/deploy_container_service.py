@@ -174,7 +174,7 @@ def _read_json_file(
     *,
     expected_sha256: str | None = None,
     max_bytes: int = MAX_MANIFEST_BYTES,
-) -> object:
+) -> tuple[object, bytes]:
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     descriptor = os.open(path, flags)
     with os.fdopen(descriptor, "rb") as handle:
@@ -189,7 +189,7 @@ def _read_json_file(
     if expected_sha256 is not None and hashlib.sha256(content).hexdigest() != expected_sha256:
         raise DeploymentError("Manifest SHA-256 does not match the release identifier.")
     try:
-        return json.loads(content)
+        return json.loads(content), content
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise DeploymentError("Manifest is not valid UTF-8 JSON.") from error
 
@@ -234,7 +234,7 @@ def _current_release(app_directory: Path) -> str | None:
     if not current.is_symlink():
         raise DeploymentError("The current application release must be a symbolic link.")
     target = current.readlink().as_posix()
-    match = re.fullmatch(r"releases/([0-9a-f]{7,40})\.json", target)
+    match = re.fullmatch(r"releases/([0-9a-f]{64})\.json", target)
     if match is None:
         raise DeploymentError("Current release link must target a managed release manifest.")
     release_path = app_directory / target
@@ -258,17 +258,8 @@ def _load_release(app_directory: Path, app_id: str, release: str) -> dict:
     path = app_directory / "releases" / f"{release}.json"
     if path.is_symlink() or not path.is_file():
         raise DeploymentError(f"Release does not exist: {release}")
-    return validate_manifest(app_id, _read_json_file(path))
-
-
-def _validate_secret_file(app_directory: Path, *, owner_uid: int = 0) -> Path:
-    path = app_directory / "secrets.env"
-    if path.is_symlink() or not path.is_file():
-        raise DeploymentError("A root-managed secrets.env file is required by this manifest.")
-    info = path.stat()
-    if not stat.S_ISREG(info.st_mode) or info.st_uid != owner_uid or stat.S_IMODE(info.st_mode) & 0o077:
-        raise DeploymentError("secrets.env must be a root-owned regular file with mode 0600 or stricter.")
-    return path
+    raw_manifest, _ = _read_json_file(path)
+    return validate_manifest(app_id, raw_manifest)
 
 
 def _check_host_port(app_id: str, host_port: int, quadlet_root: Path) -> None:
@@ -422,11 +413,11 @@ def deploy(
         caddy_gid = grp.getgrnam("caddy").gr_gid
 
     manifest_path = incoming_root / f"{app_id}-{release}.json"
-    manifest = validate_manifest(
-        app_id,
-        _read_json_file(manifest_path, expected_sha256=release),
-        namespace=namespace,
+    raw_manifest, manifest_content = _read_json_file(
+        manifest_path,
+        expected_sha256=release,
     )
+    manifest = validate_manifest(app_id, raw_manifest, namespace=namespace)
     app_directory = app_root / app_id
     releases_directory = app_directory / "releases"
     quadlet_file = quadlet_root / f"{service_unit_name(app_id)}.container"
@@ -461,8 +452,9 @@ def deploy(
 
             _check_host_port(app_id, manifest["host_port"], quadlet_root)
             release_file = releases_directory / f"{release}.json"
-            stored_manifest = {key: value for key, value in manifest.items() if key != "hostname"}
-            serialized = json.dumps(stored_manifest, sort_keys=True, indent=2) + "\n"
+            # Keep the exact manifest bytes so the release ID remains the
+            # SHA-256 of the immutable record used for deployment and rollback.
+            serialized = manifest_content.decode("utf-8")
             release_file_created = not release_file.exists()
             if not release_file_created:
                 if release_file.is_symlink() or release_file.read_text(encoding="utf-8") != serialized:
