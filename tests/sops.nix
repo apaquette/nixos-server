@@ -32,8 +32,23 @@ with helpers;
     "SMART notification SOPS key"
     "smartd/ntfy_token"
     config.sops.secrets."smartd-ntfy-token".key)
-(helpers.assertEqual
-  "Restic repository password SOPS key"
-  "restic/repository_password"
-  config.sops.secrets."restic-repository-password".key)
+
+  (assertEqual
+    "Jenkins inbound agent SOPS key"
+    "jenkins/agent_secret"
+    config.sops.secrets."jenkins-agent-secret".key)
+
+  (assertEqual
+    "Jenkins inbound agent secret permissions"
+    { owner = "root"; group = "root"; mode = "0400"; }
+    {
+      owner = config.sops.secrets."jenkins-agent-secret".owner;
+      group = config.sops.secrets."jenkins-agent-secret".group;
+      mode = config.sops.secrets."jenkins-agent-secret".mode;
+    })
+
+  (helpers.assertEqual
+    "Restic repository password SOPS key"
+    "restic/repository_password"
+    config.sops.secrets."restic-repository-password".key)
 ]

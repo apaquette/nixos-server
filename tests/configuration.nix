@@ -10,11 +10,12 @@ let
     { name = "storage"; result = import ./storage.nix { inherit config helpers; }; }
     { name = "storage-volumes"; result = import ./storage-volumes.nix { inherit config helpers; }; }
     { name = "users"; result = import ./users.nix { inherit config helpers; }; }
-    { name = "caddy"; result = import ./caddy.nix { inherit config helpers; }; }
+    { name = "caddy"; result = import ./caddy.nix { inherit config lib helpers; }; }
     { name = "dnsmasq"; result = import ./dnsmasq.nix { inherit config lib helpers; }; }
     { name = "jellyfin"; result = import ./jellyfin.nix { inherit config pkgs helpers; }; }
     { name = "media-services"; result = import ./media-services.nix { inherit config helpers; }; }
     { name = "seerr"; result = import ./seerr.nix { inherit config pkgs helpers; }; }
+    { name = "foundryvtt"; result = import ./foundryvtt.nix { inherit config lib helpers; }; }
     { name = "minecraft"; result = import ./minecraft.nix { inherit config pkgs helpers; }; }
     { name = "sops"; result = import ./sops.nix { inherit config helpers; }; }
     { name = "ddclient"; result = import ./ddclient.nix { inherit config helpers; }; }
@@ -31,7 +32,8 @@ let
     { name = "uptime-kuma"; result = import ./uptime-kuma.nix { inherit config pkgs lib helpers; }; }
     { name = "beszel"; result = import ./beszel.nix { inherit config pkgs unstable lib helpers; }; }
     { name = "immich"; result = import ./immich.nix { inherit config lib unstable helpers; }; }
-    { name = "jenkins"; result = import ./jenkins.nix { inherit config lib; }; }
+    { name = "jenkins"; result = import ./jenkins.nix { inherit config lib pkgs; }; }
+    { name = "container-services"; result = import ./container-services.nix { inherit config pkgs lib helpers; }; }
     { name = "nextcloud"; result = import ./nextcloud.nix { inherit config pkgs lib helpers; }; }
     { name = "test-runner"; result = import ./test-runner.nix { inherit helpers; }; }
 

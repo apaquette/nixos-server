@@ -18,6 +18,8 @@ This project focuses on infrastructure engineering rather than simply hosting ap
 * **Layered monitoring** — Beszel, Uptime Kuma, custom storage-health checks, and failure notifications provide complementary views of host health, service availability, filesystem capacity, and operational failures.
 * **Internal and external service isolation** — Caddy provides reverse-proxy and TLS termination, with separate public and LAN-only service exposure and dnsmasq providing local service discovery.
 * **Infrastructure testing** — Declarative assertions and NixOS VM tests verify service configuration, dependencies, storage, networking, secrets, monitoring, and backup invariants before production activation.
+* **OCI application deployment** — Jenkins builds and publishes digest-pinned OCI images with rootless Podman; rootful Podman and systemd Quadlet manage every user application, including static frontends, behind host-level Caddy ingress.
+* **Jenkins controller/agent separation** — The controller retains its default systemd sandbox while a dedicated, least-privilege build agent runs rootless Podman and holds the narrowly scoped application-deployment permission.
 * **Explicit state boundaries** — Declarative configuration is kept separate from mutable application state, allowing services to be rebuilt or reconfigured without treating persistent data as disposable.
 
 
@@ -26,7 +28,8 @@ This project focuses on infrastructure engineering rather than simply hosting ap
 * **NixOS 26.05** for declarative system and service management
 * **Nix flakes** for reproducible configuration and pinned dependencies
 * **systemd** for service lifecycle, scheduling, dependencies, and failure handling
-* **Caddy** for public reverse proxying and internal TLS
+* **Caddy** for TLS termination, public reverse proxying, internal TLS, and health-checked application routes
+* **Podman and OCI images** for static and server-side applications, with systemd Quadlet lifecycle and resource limits
 * **dnsmasq** for LAN DNS and DHCP
 * **PostgreSQL 17** for stateful applications
 * **sops-nix** for encrypted secrets and runtime secret deployment
@@ -69,7 +72,7 @@ This project focuses on infrastructure engineering rather than simply hosting ap
               └───────────────────────────┘
 ```
 
-Application services are managed as native NixOS services where practical. Persistent application state remains separate from the declarative configuration so that service upgrades and configuration rebuilds do not implicitly replace application data.
+Core infrastructure services remain managed as native NixOS services where practical. All user applications are delivered as OCI images and managed by Podman Quadlet behind host-level Caddy. Static frontend images contain a lightweight Caddy file server; server-side images contain their application runtime. Persistent application state remains separate from the declarative configuration so that infrastructure rebuilds and image updates do not implicitly replace application data.
 
 ## Services
 
@@ -87,7 +90,7 @@ Application services are managed as native NixOS services where practical. Persi
 | qBittorrent | Download client                        | NixOS      |
 | Seerr       | Media request management               | NixOS      |
 | Minecraft   | Game server                            | NixOS      |
-| Jenkins     | CI/CD server                           | NixOS      |
+| Jenkins     | Controller and isolated OCI build agent | NixOS      |
 | Beszel      | Host monitoring                        | NixOS      |
 | ntfy        | Notification service                   | NixOS      |
 | Uptime Kuma | Service availability monitoring        | NixOS      |
@@ -253,6 +256,7 @@ See [`docs/roadmap.md`](docs/roadmap.md) for the detailed milestones and enginee
 * [Roadmap](docs/roadmap.md)
 * [CI and required checks](docs/ci.md)
 * [Production deployment](docs/deployment.md)
+* [Application deployment platform](docs/application-deployment.md)
 
 ## License
 

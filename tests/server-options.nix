@@ -3,6 +3,9 @@
 with helpers;
 
 [
+  (assertEqual "application deployment capability enabled on homelab" true config.server.applications.enable)
+  (assertEqual "application DNS namespace" "apps.alexpaquette.dev" config.server.applications.domain)
+  (assertEqual "application DNS origin label" "apps-origin" config.server.applications.originHostname)
   (assertEqual "host LAN interface name" "lan0" config.server.network.interfaceName)
   (assertEqual "host LAN interface MAC" "2c:f0:5d:6e:6c:2d" config.server.network.interfaceMacAddress)
   (assertEqual "host LAN address" "192.168.2.20" config.server.network.lanAddress)

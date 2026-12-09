@@ -45,7 +45,9 @@
     ../../modules/beszel.nix
     ../../modules/immich.nix
     ../../modules/jenkins.nix
+    ../../modules/container-services.nix
     ../../modules/nextcloud.nix
+    ../../modules/foundryvtt.nix
   ];
 
   networking.hostName = "homelab";

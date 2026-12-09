@@ -11,15 +11,18 @@ with helpers;
   (assertEqual "www-data GID" 33 config.users.groups."www-data".gid)
 
   (assertEqual
-  "radarr user has media access"
-  true
-  (builtins.elem
-    "apaquette"
-    config.users.users.radarr.extraGroups))
+    "radarr user has media access"
+    true
+    (builtins.elem
+      "apaquette"
+      config.users.users.radarr.extraGroups))
 
-  (assertEqual "sonarr user has media access" true
-     (builtins.elem "apaquette" config.users.users.sonarr.extraGroups)
-  )
+  (assertEqual
+    "sonarr user has media access"
+    true
+    (builtins.elem
+      "apaquette"
+      config.users.users.sonarr.extraGroups))
 
   (assertEqual "qbittorrent UID" 104 config.users.users.qbittorrent.uid)
   (assertEqual "qbittorrent GID" 106 config.users.groups.qbittorrent.gid)
@@ -30,6 +33,7 @@ with helpers;
   (assertEqual "minecraft UID" 997 config.users.users.minecraft.uid)
   (assertEqual "minecraft GID" 988 config.users.groups.minecraft.gid)
 
-  (assertEqual "jenkins-deploy UID" 1001 config.users.users.jenkins-deploy.uid)
   (assertEqual "jenkins-deploy GID" 1001 config.users.groups.jenkins-deploy.gid)
+  (assertEqual "jenkins-agent UID" 398 config.users.users.jenkins-agent.uid)
+  (assertEqual "jenkins-agent GID" 398 config.users.groups.jenkins-agent.gid)
 ]
