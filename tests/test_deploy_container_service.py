@@ -101,6 +101,15 @@ class ContainerServiceHelperTests(unittest.TestCase):
         with self.assertRaisesRegex(DeploymentError, "Unsupported manifest fields"):
             validate_manifest("demo", self.manifest(hostname="example.com"))
 
+    def test_generated_config_accepts_only_the_derived_hostname(self) -> None:
+        manifest = validate_manifest("demo", self.manifest())
+        self.assertIn("demo.apps.alexpaquette.dev {", caddy_service_config("demo", manifest))
+        self.assertIn("ContainerName=application-demo", quadlet_config("demo", manifest))
+
+        manifest["hostname"] = "attacker.example.net"
+        with self.assertRaisesRegex(DeploymentError, "Derived hostname"):
+            caddy_service_config("demo", manifest)
+
     def test_manifest_rejects_caddy_injection_in_health_path(self) -> None:
         for health_path in ("/health\nrespond 200", "/../etc/passwd", "health", "/{host}"):
             with self.subTest(health_path=health_path):
