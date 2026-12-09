@@ -66,11 +66,14 @@
       # helper processes.
       ProtectProc = lib.mkForce "default";
 
-      # The NixOS 26.05 mapping wrappers use setuid-root. Permit them to acquire
-      # only the capabilities needed to write subordinate UID/GID mappings.
+      # NixOS's shadow 4.19.4 package does not enable libcap support, so
+      # setuid newuidmap/newgidmap cannot reduce their capability sets before
+      # opening the proc mapping files. CAP_DAC_OVERRIDE is therefore needed
+      # alongside the mapping capability to pass the uid_map/gid_map DAC check.
       CapabilityBoundingSet = lib.mkForce [
         "CAP_SETUID"
         "CAP_SETGID"
+        "CAP_DAC_OVERRIDE"
       ];
     };
   };
