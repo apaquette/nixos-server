@@ -14,16 +14,13 @@ pipeline {
 
     environment {
         APP_ID = 'example-api'
-        APP_HOST = 'example-api.apps.alexpaquette.dev'
+        APP_DOMAIN = 'apps.alexpaquette.dev'
         REGISTRY = 'ghcr.io'
         IMAGE_REPOSITORY = 'ghcr.io/apaquette/example-api'
         CONTAINER_PORT = '8080'
         HOST_PORT = '20002'
         HEALTH_PATH = '/health'
         PERSISTENT_DATA = 'false'
-        USE_SECRETS_FILE = 'false'
-        MEMORY_MAX = '512M'
-        CPU_QUOTA = '100'
         INCOMING_DIR = '/var/lib/container-service-deploy/incoming'
         DEPLOY_HELPER = '/run/current-system/sw/bin/deploy-container-service'
     }
@@ -41,6 +38,7 @@ pipeline {
                         error('Expected a full Git commit SHA.')
                     }
                     env.IMAGE_TAG = "${env.IMAGE_REPOSITORY}:${env.RELEASE_COMMIT}"
+                    env.APP_HOST = "${env.APP_ID}.${env.APP_DOMAIN}"
                 }
             }
         }
@@ -50,7 +48,6 @@ pipeline {
                 sh '''
                     set -eu
                     podman --version
-                    python3 --version
                     git --version
                     curl --version
                 '''
@@ -114,70 +111,59 @@ pipeline {
                             returnStdout: true
                         ).trim()
                         : ''
-                    env.DEPLOY_ATTEMPTED = 'false'
+                    env.DEPLOY_SUCCEEDED = 'false'
                 }
             }
         }
 
         stage('Create deployment manifest') {
             steps {
-                sh '''
-                    set -eu
-                    APP_ID="$APP_ID" \
-                    APP_HOST="$APP_HOST" \
-                    IMAGE="$IMMUTABLE_IMAGE" \
-                    CONTAINER_PORT="$CONTAINER_PORT" \
-                    HOST_PORT="$HOST_PORT" \
-                    HEALTH_PATH="$HEALTH_PATH" \
-                    PERSISTENT_DATA="$PERSISTENT_DATA" \
-                    USE_SECRETS_FILE="$USE_SECRETS_FILE" \
-                    MEMORY_MAX="$MEMORY_MAX" \
-                    CPU_QUOTA="$CPU_QUOTA" \
-                    RELEASE_COMMIT="$RELEASE_COMMIT" \
-                    INCOMING_DIR="$INCOMING_DIR" \
-                    python3 - <<'PY'
-import json
-import os
-from pathlib import Path
+                script {
+                    if (!(env.PERSISTENT_DATA in ['true', 'false'])) {
+                        error("PERSISTENT_DATA must be 'true' or 'false'.")
+                    }
 
-def as_bool(value: str) -> bool:
-    if value not in {"true", "false"}:
-        raise ValueError("Boolean pipeline settings must be 'true' or 'false'.")
-    return value == "true"
+                    def manifest = [
+                        image: env.IMMUTABLE_IMAGE,
+                        container_port: env.CONTAINER_PORT.toInteger(),
+                        host_port: env.HOST_PORT.toInteger(),
+                        health_path: env.HEALTH_PATH?.trim() ? env.HEALTH_PATH.trim() : null,
+                        persistent_data: env.PERSISTENT_DATA == 'true'
+                    ]
+                    def manifestJson = groovy.json.JsonOutput.prettyPrint(
+                        groovy.json.JsonOutput.toJson(manifest)
+                    ) + "\n"
+                    writeFile file: 'deployment-manifest.json', text: manifestJson
 
-manifest = {
-    "hostname": os.environ["APP_HOST"],
-    "image": os.environ["IMAGE"],
-    "container_port": int(os.environ["CONTAINER_PORT"]),
-    "host_port": int(os.environ["HOST_PORT"]),
-    "health_path": os.environ["HEALTH_PATH"] or None,
-    "persistent_data": as_bool(os.environ["PERSISTENT_DATA"]),
-    "secrets_file": as_bool(os.environ["USE_SECRETS_FILE"]),
-    "memory_max": os.environ["MEMORY_MAX"],
-    "cpu_quota": int(os.environ["CPU_QUOTA"]),
-}
+                    env.RELEASE_ID = sh(
+                        script: 'sha256sum deployment-manifest.json | cut -d " " -f 1',
+                        returnStdout: true
+                    ).trim()
+                    if (!(env.RELEASE_ID ==~ /[0-9a-f]{64}/)) {
+                        error('Expected a SHA-256 deployment release identifier.')
+                    }
 
-destination = Path(os.environ["INCOMING_DIR"]) / (
-    f'{os.environ["APP_ID"]}-{os.environ["RELEASE_COMMIT"]}.json'
-)
-temporary = destination.with_suffix(".json.tmp")
-temporary.write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n")
-temporary.replace(destination)
-PY
-                    test -s "${INCOMING_DIR}/${APP_ID}-${RELEASE_COMMIT}.json"
-                '''
+                    sh '''
+                        set -eu
+                        destination="${INCOMING_DIR}/${APP_ID}-${RELEASE_ID}.json"
+                        temporary="${destination}.tmp"
+                        install -m 0640 deployment-manifest.json "$temporary"
+                        mv -f "$temporary" "$destination"
+                        test -s "$destination"
+                    '''
+                }
             }
         }
 
         stage('Deploy') {
             steps {
-                script {
-                    env.DEPLOY_ATTEMPTED = 'true'
-                }
                 sh '''
                     set -eu
-                    sudo -n "$DEPLOY_HELPER" deploy "$APP_ID" "$RELEASE_COMMIT"
+                    sudo -n "$DEPLOY_HELPER" deploy "$APP_ID" "$RELEASE_ID"
                 '''
+                script {
+                    env.DEPLOY_SUCCEEDED = 'true'
+                }
             }
         }
 
@@ -203,12 +189,12 @@ PY
     post {
         failure {
             script {
-                if (env.DEPLOY_ATTEMPTED == 'true' && env.PREVIOUS_RELEASE?.trim()) {
+                if (env.DEPLOY_SUCCEEDED == 'true' && env.PREVIOUS_RELEASE?.trim()) {
                     echo "Deployment or smoke test failed; restoring ${env.PREVIOUS_RELEASE}."
                     sh '''
                         sudo -n "$DEPLOY_HELPER" rollback "$APP_ID" "$PREVIOUS_RELEASE"
                     '''
-                } else if (env.DEPLOY_ATTEMPTED == 'true') {
+                } else if (env.DEPLOY_SUCCEEDED == 'true') {
                     echo 'First deployment failed; removing the newly registered service.'
                     sh '''
                         sudo -n "$DEPLOY_HELPER" undeploy "$APP_ID"
@@ -219,10 +205,14 @@ PY
         always {
             sh '''
                 set +e
-                rm -f "${INCOMING_DIR}/${APP_ID}-${RELEASE_COMMIT}.json" \
-                      "${INCOMING_DIR}/${APP_ID}-${RELEASE_COMMIT}.json.tmp" \
-                      image.digest image.reference
-                podman image rm "$IMAGE_TAG" >/dev/null 2>&1 || true
+                if [ -n "${RELEASE_ID:-}" ]; then
+                    rm -f "${INCOMING_DIR}/${APP_ID}-${RELEASE_ID}.json" \
+                          "${INCOMING_DIR}/${APP_ID}-${RELEASE_ID}.json.tmp"
+                fi
+                rm -f image.digest image.reference deployment-manifest.json
+                if [ -n "${IMAGE_TAG:-}" ]; then
+                    podman image rm "$IMAGE_TAG" >/dev/null 2>&1 || true
+                fi
                 podman logout "$REGISTRY" >/dev/null 2>&1 || true
             '''
         }
