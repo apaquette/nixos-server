@@ -76,6 +76,11 @@ in
     }
 
     {
+      assertion = jenkins.serviceConfig.ProtectProc == "default";
+      message = "Jenkins must allow newuidmap to inspect its target process through procfs";
+    }
+
+    {
       assertion =
         jenkins.serviceConfig.PrivateUsers == false
         && jenkins.serviceConfig.RestrictNamespaces == false
