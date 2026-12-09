@@ -68,18 +68,17 @@ in
     wantedBy = [ "multi-user.target" ];
     requires = [
       "jenkins.service"
-      "sops-nix.service"
       "user-runtime-dir@${agentUid}.service"
     ];
     after = [
       "network-online.target"
       "jenkins.service"
-      "sops-nix.service"
       "user-runtime-dir@${agentUid}.service"
     ];
 
-    # The node's inbound secret is created in Jenkins and stored encrypted in
-    # the host SOPS file. Skip startup until that secret has been provisioned.
+    # NixOS activation provisions SOPS secrets before regular services start;
+    # sops-nix does not provide a systemd service on this host. Gate startup on
+    # the resulting secret file rather than depending on a nonexistent unit.
     unitConfig.ConditionFileNotEmpty = agentSecretPath;
 
     path = [
