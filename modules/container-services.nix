@@ -30,13 +30,14 @@ in
   # services from root-managed files in /etc/containers/systemd.
   virtualisation.podman.enable = true;
 
-  # Jenkins can write only deployment manifests to its staging directory.
+  # Only the isolated build agent can stage manifests and invoke the helper.
+  # The Jenkins controller is deliberately excluded from this deployment group.
   users.groups.jenkins-deploy = { };
-  users.users.jenkins.extraGroups = [ "jenkins-deploy" ];
+  users.users.jenkins-agent.extraGroups = [ "jenkins-deploy" ];
 
   # Rootful Podman --userns=auto allocates unique UID/GID ranges from the
-  # dedicated "containers" subordinate-ID account. Jenkins has a separate
-  # rootless range and must not share this allocation pool.
+  # dedicated "containers" system account. Its pool does not overlap either
+  # the former controller range or the new agent's separate rootless range.
   users.groups.containers = { };
   users.users.containers = {
     isSystemUser = true;
@@ -62,7 +63,7 @@ in
     "d /var/lib/caddy/sites-enabled 0750 root caddy - -"
     "f /var/lib/caddy/sites-enabled/_empty.caddy 0640 root caddy - -"
     "d /var/lib/container-service-deploy 0750 root jenkins-deploy - -"
-    "d /var/lib/container-service-deploy/incoming 2770 jenkins jenkins-deploy - -"
+    "d /var/lib/container-service-deploy/incoming 2770 jenkins-agent jenkins-deploy - -"
     "d /etc/containers/systemd 0755 root root - -"
   ];
 
@@ -72,14 +73,13 @@ in
 
   environment.systemPackages = [ deployContainerService ];
 
-  # Jenkins may stage a JSON deployment manifest, but cannot alter Quadlet
-  # units, Caddy configuration, release metadata, or runtime data directly.
-  # The sudo entrypoint only asks systemd to start the fixed deployment
-  # controller in a separate transient root service. This keeps rootful Podman
-  # outside Jenkins's restricted capability bounding set.
+  # The agent may stage a JSON manifest, but cannot alter Quadlet units, Caddy
+  # configuration, release metadata, or runtime data directly. Its only
+  # privileged request launches the fixed controller in a transient root
+  # service; the agent itself never receives the rootful Podman socket.
   security.sudo.extraRules = [
     {
-      users = [ "jenkins" ];
+      users = [ "jenkins-agent" ];
       commands = [
         {
           command = "/run/current-system/sw/bin/deploy-container-service";
