@@ -159,12 +159,10 @@ class ContainerServiceHelperTests(unittest.TestCase):
             (self.app_root / "demo" / "current").readlink().as_posix(),
             f"releases/{release}.json",
         )
-        stored_manifest = json.loads(
-            (self.app_root / "demo" / "releases" / f"{release}.json").read_text()
-        )
-        expected_manifest = validate_manifest("demo", manifest)
-        expected_manifest.pop("hostname")
-        self.assertEqual(stored_manifest, expected_manifest)
+        release_path = self.app_root / "demo" / "releases" / f"{release}.json"
+        stored_bytes = release_path.read_bytes()
+        self.assertEqual(hashlib.sha256(stored_bytes).hexdigest(), release)
+        self.assertEqual(json.loads(stored_bytes), manifest)
         self.assertTrue((self.quadlets / "application-demo.container").is_file())
         self.assertTrue((self.sites / "demo.caddy").is_file())
         self.assertIn("PublishPort=127.0.0.1:20001:8080", (self.quadlets / "application-demo.container").read_text())
