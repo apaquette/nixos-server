@@ -5,8 +5,11 @@ let
 
   deployContainerService = pkgs.writeScriptBin "deploy-container-service" ''
     #!${pkgs.runtimeShell}
-    export SITE_NAMESPACE=${lib.escapeShellArg namespace}
-    exec ${pkgs.python3}/bin/python ${../scripts/deploy_container_service.py} "$@"
+    export CONTAINER_SERVICE_SYSTEMD_RUN=${lib.escapeShellArg "${pkgs.systemd}/bin/systemd-run"}
+    export CONTAINER_SERVICE_PYTHON=${lib.escapeShellArg "${pkgs.python3}/bin/python"}
+    export CONTAINER_SERVICE_HELPER=${lib.escapeShellArg "${../scripts/deploy_container_service.py}"}
+    export CONTAINER_SERVICE_NAMESPACE=${lib.escapeShellArg namespace}
+    exec ${pkgs.python3}/bin/python ${../scripts/deploy_container_service_launcher.py} "$@"
   '';
 in
 {
@@ -71,6 +74,9 @@ in
 
   # Jenkins may stage a JSON deployment manifest, but cannot alter Quadlet
   # units, Caddy configuration, release metadata, or runtime data directly.
+  # The sudo entrypoint only asks systemd to start the fixed deployment
+  # controller in a separate transient root service. This keeps rootful Podman
+  # outside Jenkins's restricted capability bounding set.
   security.sudo.extraRules = [
     {
       users = [ "jenkins" ];
