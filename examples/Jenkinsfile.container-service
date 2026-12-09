@@ -2,6 +2,7 @@ pipeline {
     agent any
 
     options {
+        skipDefaultCheckout(true)
         disableConcurrentBuilds()
         timestamps()
         buildDiscarder(logRotator(numToKeepStr: '15'))
@@ -56,6 +57,29 @@ pipeline {
             }
         }
 
+        stage('Deployment preflight') {
+            steps {
+                script {
+                    sh '''
+                        set -eu
+                        test -d "$INCOMING_DIR"
+                        test -c /dev/net/tun
+                        test -x "$SUDO"
+                        test -x "$DEPLOY_HELPER"
+
+                        probe="$(mktemp "$INCOMING_DIR/.jenkins-preflight.XXXXXX")"
+                        trap 'rm -f "$probe"' EXIT
+                    '''
+
+                    env.PREVIOUS_RELEASE = sh(
+                        script: '"$SUDO" -n "$DEPLOY_HELPER" current "$APP_ID"',
+                        returnStdout: true
+                    ).trim()
+                    env.DEPLOY_SUCCEEDED = 'false'
+                }
+            }
+        }
+
         stage('Build and push OCI image') {
             steps {
                 withCredentials([
@@ -75,6 +99,7 @@ pipeline {
                         podman build \
                           --pull=always \
                           --format oci \
+                          --uts=host \
                           --tag "$IMAGE_TAG" \
                           .
 
@@ -96,18 +121,6 @@ pipeline {
                     if (!(env.IMMUTABLE_IMAGE ==~ /.+@sha256:[0-9a-f]{64}/)) {
                         error('The published image reference is not digest-pinned.')
                     }
-                }
-            }
-        }
-
-        stage('Capture current release') {
-            steps {
-                script {
-                    env.PREVIOUS_RELEASE = sh(
-                        script: '"$SUDO" -n "$DEPLOY_HELPER" current "$APP_ID"',
-                        returnStdout: true
-                    ).trim()
-                    env.DEPLOY_SUCCEEDED = 'false'
                 }
             }
         }
