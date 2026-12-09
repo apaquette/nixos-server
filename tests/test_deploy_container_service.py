@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import tempfile
@@ -47,22 +48,21 @@ class ContainerServiceHelperTests(unittest.TestCase):
 
     def manifest(self, *, host_port: int = 20001, letter: str = "a", **overrides: object) -> dict:
         value = {
-            "hostname": "demo.apps.alexpaquette.dev",
             "image": f"ghcr.io/apaquette/demo@sha256:{self.digest(letter)}",
             "container_port": 8080,
             "host_port": host_port,
             "health_path": "/health",
             "persistent_data": False,
-            "memory_max": "512M",
-            "cpu_quota": 100,
         }
         value.update(overrides)
         return value
 
-    def stage(self, release: str, manifest: dict, app_id: str = "demo") -> Path:
+    def stage(self, manifest: dict, app_id: str = "demo") -> tuple[str, Path]:
+        content = json.dumps(manifest, sort_keys=True, indent=2) + "\n"
+        release = hashlib.sha256(content.encode("utf-8")).hexdigest()
         path = self.incoming / f"{app_id}-{release}.json"
-        path.write_text(json.dumps(manifest), encoding="utf-8")
-        return path
+        path.write_text(content, encoding="utf-8")
+        return release, path
 
     def deploy_kwargs(self) -> dict:
         return {
@@ -93,10 +93,13 @@ class ContainerServiceHelperTests(unittest.TestCase):
         with self.assertRaisesRegex(DeploymentError, "sha256 digest"):
             validate_manifest("demo", value)
 
-    def test_manifest_rejects_hostnames_outside_the_application_namespace(self) -> None:
-        value = self.manifest(hostname="example.com")
-        with self.assertRaisesRegex(DeploymentError, "assigned namespace"):
-            validate_manifest("demo", value)
+    def test_manifest_derives_hostname_from_app_id_and_namespace(self) -> None:
+        value = validate_manifest("demo", self.manifest(), namespace="apps.example.net")
+        self.assertEqual(value["hostname"], "demo.apps.example.net")
+
+    def test_manifest_rejects_hostname_override(self) -> None:
+        with self.assertRaisesRegex(DeploymentError, "Unsupported manifest fields"):
+            validate_manifest("demo", self.manifest(hostname="example.com"))
 
     def test_manifest_rejects_caddy_injection_in_health_path(self) -> None:
         for health_path in ("/health\nrespond 200", "/../etc/passwd", "health", "/{host}"):
@@ -109,15 +112,13 @@ class ContainerServiceHelperTests(unittest.TestCase):
         with self.assertRaisesRegex(DeploymentError, "Unsupported manifest fields"):
             validate_manifest("demo", self.manifest(arbitrary_mount="/"))
 
-    def test_manifest_rejects_invalid_ports_and_resource_limits(self) -> None:
+    def test_manifest_rejects_invalid_ports_and_persistence_settings(self) -> None:
         for overrides in (
             {"container_port": True},
             {"container_port": 0},
             {"host_port": 8080},
             {"host_port": 30000},
-            {"memory_max": "unlimited"},
-            {"cpu_quota": 0},
-            {"cpu_quota": 401},
+            {"persistent_data": 1},
         ):
             with self.subTest(overrides=overrides), self.assertRaises(DeploymentError):
                 validate_manifest("demo", self.manifest(**overrides))
@@ -149,9 +150,8 @@ class ContainerServiceHelperTests(unittest.TestCase):
         self.assertNotIn("health_uri", config)
 
     def test_deploy_pulls_image_writes_quadlet_and_registers_caddy_route(self) -> None:
-        release = "a" * 40
         manifest = self.manifest()
-        staged = self.stage(release, manifest)
+        release, staged = self.stage(manifest)
         deploy("demo", release, **self.deploy_kwargs())
 
         self.assertEqual(current("demo", app_root=self.app_root), release)
@@ -159,10 +159,12 @@ class ContainerServiceHelperTests(unittest.TestCase):
             (self.app_root / "demo" / "current").readlink().as_posix(),
             f"releases/{release}.json",
         )
-        self.assertEqual(
-            json.loads((self.app_root / "demo" / "releases" / f"{release}.json").read_text()),
-            validate_manifest("demo", manifest),
+        stored_manifest = json.loads(
+            (self.app_root / "demo" / "releases" / f"{release}.json").read_text()
         )
+        expected_manifest = validate_manifest("demo", manifest)
+        expected_manifest.pop("hostname")
+        self.assertEqual(stored_manifest, expected_manifest)
         self.assertTrue((self.quadlets / "application-demo.container").is_file())
         self.assertTrue((self.sites / "demo.caddy").is_file())
         self.assertIn("PublishPort=127.0.0.1:20001:8080", (self.quadlets / "application-demo.container").read_text())
@@ -175,9 +177,8 @@ class ContainerServiceHelperTests(unittest.TestCase):
         )
 
     def test_persistent_data_directory_is_prepared_for_podman_user_namespace(self) -> None:
-        release = "a" * 40
         manifest = self.manifest(persistent_data=True)
-        self.stage(release, manifest)
+        release, _ = self.stage(manifest)
         deploy("demo", release, **self.deploy_kwargs())
 
         data_directory = self.app_root / "demo" / "data"
@@ -186,10 +187,27 @@ class ContainerServiceHelperTests(unittest.TestCase):
         self.assertEqual(data_directory.stat().st_gid, self.group_gid)
         self.assertEqual(data_directory.stat().st_mode & 0o777, 0o750)
 
+    def test_image_pull_failure_does_not_record_a_release(self) -> None:
+        manifest = self.manifest()
+        release, _ = self.stage(manifest)
+        options = self.deploy_kwargs()
+
+        def fail_pull(image: str) -> None:
+            raise DeploymentError("registry unavailable")
+
+        options["pull_image"] = fail_pull
+        with self.assertRaisesRegex(DeploymentError, "registry unavailable"):
+            deploy("demo", release, **options)
+
+        self.assertFalse((self.app_root / "demo" / "releases" / f"{release}.json").exists())
+        self.assertIsNone(current("demo", app_root=self.app_root))
+
     def test_manifest_symlinks_are_rejected(self) -> None:
-        release = "a" * 40
+        manifest = self.manifest()
+        raw = json.dumps(manifest, sort_keys=True, indent=2) + "\n"
+        release = hashlib.sha256(raw.encode("utf-8")).hexdigest()
         target = self.root / "outside.json"
-        target.write_text(json.dumps(self.manifest()), encoding="utf-8")
+        target.write_text(raw, encoding="utf-8")
         (self.incoming / f"demo-{release}.json").symlink_to(target)
         with self.assertRaises((DeploymentError, OSError)):
             deploy("demo", release, **self.deploy_kwargs())
@@ -199,18 +217,16 @@ class ContainerServiceHelperTests(unittest.TestCase):
             "[Container]\nPublishPort=127.0.0.1:20001:8080\n",
             encoding="utf-8",
         )
-        release = "a" * 40
-        self.stage(release, self.manifest())
+        release, _ = self.stage(self.manifest())
         with self.assertRaisesRegex(DeploymentError, "already assigned"):
             deploy("demo", release, **self.deploy_kwargs())
 
     def test_update_and_rollback_restore_previous_image_and_route(self) -> None:
-        first, second = "a" * 40, "b" * 40
         first_manifest = self.manifest(host_port=20001, letter="a")
         second_manifest = self.manifest(host_port=20002, letter="b")
-        self.stage(first, first_manifest)
+        first, _ = self.stage(first_manifest)
         deploy("demo", first, **self.deploy_kwargs())
-        self.stage(second, second_manifest)
+        second, _ = self.stage(second_manifest)
         deploy("demo", second, **self.deploy_kwargs())
 
         rollback(
@@ -238,9 +254,8 @@ class ContainerServiceHelperTests(unittest.TestCase):
         )
 
     def test_undeploy_removes_service_route_but_preserves_data_and_history(self) -> None:
-        release = "a" * 40
         manifest = self.manifest(persistent_data=True)
-        self.stage(release, manifest)
+        release, _ = self.stage(manifest)
         deploy("demo", release, **self.deploy_kwargs())
 
         data_file = self.app_root / "demo" / "data" / "state.db"
@@ -271,8 +286,7 @@ class ContainerServiceHelperTests(unittest.TestCase):
         )
 
     def test_failed_first_activation_removes_new_service_and_route(self) -> None:
-        release = "a" * 40
-        self.stage(release, self.manifest())
+        release, _ = self.stage(self.manifest())
         failed = False
 
         def fail_first_restart(command: list[str]) -> None:
@@ -293,10 +307,9 @@ class ContainerServiceHelperTests(unittest.TestCase):
         self.assertFalse((self.app_root / "demo" / "releases" / f"{release}.json").exists())
 
     def test_failed_update_restores_previous_working_release(self) -> None:
-        first, second = "a" * 40, "b" * 40
-        self.stage(first, self.manifest(host_port=20001, letter="a"))
+        first, _ = self.stage(self.manifest(host_port=20001, letter="a"))
         deploy("demo", first, **self.deploy_kwargs())
-        self.stage(second, self.manifest(host_port=20002, letter="b"))
+        second, _ = self.stage(self.manifest(host_port=20002, letter="b"))
         failed_new_restart = False
 
         def fail_new_restart(command: list[str]) -> None:
@@ -314,14 +327,15 @@ class ContainerServiceHelperTests(unittest.TestCase):
         self.assertEqual(current("demo", app_root=self.app_root), first)
         self.assertIn(self.digest("a"), (self.quadlets / "application-demo.container").read_text())
         self.assertIn("127.0.0.1:20001", (self.sites / "demo.caddy").read_text())
+        self.assertFalse((self.app_root / "demo" / "releases" / f"{second}.json").exists())
 
     def test_retention_keeps_previous_active_release_for_post_deploy_rollback(self) -> None:
         releases = self.app_root / "demo" / "releases"
         releases.mkdir(parents=True)
-        previous = "a" * 40
-        current_release = "f" * 40
+        previous = "a" * 64
+        current_release = "f" * 64
         for index in range(6):
-            release = f"{index + 1:x}" * 40
+            release = f"{index + 1:x}" * 64
             path = releases / f"{release}.json"
             path.write_text("{}", encoding="utf-8")
             os.utime(path, (index + 1, index + 1))
@@ -337,17 +351,21 @@ class ContainerServiceHelperTests(unittest.TestCase):
         self.assertIn(previous, retained)
         self.assertEqual(len(retained), 5)
 
-    def test_release_identifier_cannot_be_reused_for_different_metadata(self) -> None:
-        release = "a" * 40
-        self.stage(release, self.manifest())
+    def test_release_identifier_must_match_the_staged_manifest_hash(self) -> None:
+        release, _ = self.stage(self.manifest())
         deploy("demo", release, **self.deploy_kwargs())
-        self.stage(release, self.manifest(host_port=20002))
-        with self.assertRaisesRegex(DeploymentError, "different deployment metadata"):
+
+        replacement = self.manifest(host_port=20002)
+        staged = self.incoming / f"demo-{release}.json"
+        staged.write_text(
+            json.dumps(replacement, sort_keys=True, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(DeploymentError, "SHA-256 does not match"):
             deploy("demo", release, **self.deploy_kwargs())
 
     def test_managed_application_directory_symlink_is_rejected(self) -> None:
-        release = "a" * 40
-        self.stage(release, self.manifest())
+        release, _ = self.stage(self.manifest())
         (self.app_root / "demo").symlink_to(self.root)
         with self.assertRaisesRegex(DeploymentError, "symbolic link"):
             deploy("demo", release, **self.deploy_kwargs())
