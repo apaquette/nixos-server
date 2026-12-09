@@ -78,7 +78,7 @@ Example files:
 - [React multi-stage Dockerfile](../examples/Dockerfile.react-project-management)
 - [Caddy SPA configuration](../examples/Caddyfile.react-spa)
 - [Container build context exclusions](../examples/dockerignore.react-project-management)
-- [Jenkins pipeline](../examples/Jenkinsfile.react-project-management)
+- [Generic Jenkins pipeline](../examples/Jenkinsfile.container-service)
 
 Copy these example files into the React application repository as `Dockerfile`, `Caddyfile`, `.dockerignore`, and `Jenkinsfile`, respectively. Update the registry repository and host-port values in the Jenkinsfile before enabling deployment.
 
@@ -100,36 +100,33 @@ Example:
 
 ```json
 {
-  "hostname": "example-api.apps.alexpaquette.dev",
   "image": "ghcr.io/apaquette/example-api@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "container_port": 8080,
   "host_port": 20001,
   "health_path": "/health",
-  "persistent_data": false,
-  "secrets_file": false,
-  "memory_max": "512M",
-  "cpu_quota": 100
+  "persistent_data": false
 }
 ```
 
-The image must be registry-qualified and pinned by SHA-256 digest. A mutable tag such as `latest` is rejected. The Git commit SHA identifies the deployment manifest version; the image digest identifies the exact OCI artifact.
+The image must be registry-qualified and pinned by SHA-256 digest. A mutable tag such as `latest` is rejected. The hostname is derived by the deployment helper from the application ID and the NixOS-configured application domain; Jenkins does not supply a hostname in the manifest.
 
-The hostname must be exactly `<app-id>.<configured-domain>`. The host port must be within `20000-29999`, and it must not already be assigned to another managed Quadlet service.
+The host port must be within `20000-29999`, and it must not already be assigned to another managed Quadlet service. Memory and CPU limits are fixed platform defaults of `512M` and `100%`.
+
+The release ID is the SHA-256 hash of the exact deployment manifest staged by Jenkins. Since the manifest includes the image digest and deployment settings, rebuilding the same Git commit into a different image produces a distinct release.
 
 ## Runtime layout
 
 ```text
 /var/lib/container-apps/<app-id>/
 ├── releases/
-│   ├── <commit-sha>.json
+│   ├── <manifest-sha256>.json
 │   └── ...
-├── current -> releases/<commit-sha>.json
+├── current -> releases/<manifest-sha256>.json
 ├── data/                  # optional persistent /data mount
-├── secrets.env            # optional root-managed environment file
 └── .deploy.lock
 
 /var/lib/container-service-deploy/incoming/
-└── <app-id>-<commit-sha>.json
+└── <app-id>-<manifest-sha256>.json
 
 /etc/containers/systemd/
 └── application-<app-id>.container
@@ -138,7 +135,7 @@ The hostname must be exactly `<app-id>.<configured-domain>`. The host port must 
 └── <app-id>.caddy
 ```
 
-The versioned manifest and `current` link provide the deployment history. The OCI image itself is stored in Podman's image store and referenced by digest. Five recent manifest releases are retained.
+The versioned manifest and `current` link provide the deployment history. Each release ID is the SHA-256 hash of its submitted manifest. The OCI image itself is stored in Podman's image store and referenced by digest. Five recent manifest releases are retained.
 
 ## Runtime isolation and lifecycle
 
@@ -164,7 +161,7 @@ systemctl status application-<app-id>.service
 journalctl -u application-<app-id>.service
 podman images
 sudo -n deploy-container-service current <app-id>
-sudo -n deploy-container-service rollback <app-id> <commit-sha>
+sudo -n deploy-container-service rollback <app-id> <release-id>
 sudo -n deploy-container-service undeploy <app-id>
 ```
 
@@ -172,15 +169,9 @@ A deployment pulls the exact image digest before changing the active service. Th
 
 ## Persistent data and secrets
 
-Persistent application data is opt-in. When enabled, the host creates `/var/lib/container-apps/<app-id>/data` and mounts it at `/data` in the container using Podman's `:U` ownership handling. The container image should use `/data` for information that must survive image replacement.
+Persistent application data is opt-in. When enabled, the host creates `/var/lib/container-apps/<app-id>/data` and mounts it at `/data` in the container using Podman's `:U` ownership handling. The container image should use `/data` for information that must survive image replacement. This data is not automatically backed up by the deployment helper; add it to the appropriate backup and restore policy before relying on it.
 
-Secrets are not stored in the OCI image or deployment manifest. When `secrets_file` is enabled, the service consumes:
-
-`/var/lib/container-apps/<app-id>/secrets.env`
-
-That file must be a root-owned regular file with permissions `0600` or stricter. Provision and update it separately through the host's secret-management process; Jenkins cannot write to it. Do not put secrets in a repository, image build arguments, the deployment manifest, or application logs.
-
-Persistent data and secret files are separate from versioned image releases. They are not automatically backed up by this deployment helper. Add them to the appropriate application backup and restore policy before relying on them.
+Application secret injection is not supported in the initial deployment contract. Do not bake credentials into images, build arguments, manifests, or logs. Applications that require runtime secrets should wait for a separately designed secret integration rather than relying on ad-hoc environment files.
 
 ## Registry access
 
@@ -190,11 +181,11 @@ The production helper pulls the image as root using the host's rootful Podman cr
 
 ## Jenkins build isolation
 
-The Jenkins account has its own subordinate UID/GID range and uses rootless Podman to build images. Its image store is separate from the rootful runtime image store. The Jenkins host provides platform tooling such as Podman, Git, Python for manifest generation, and curl for deployment smoke tests; it does not install application-specific runtimes such as Node.js, Python application dependencies, or .NET SDKs. Those belong in each application's Dockerfile build stages and runtime image.
+The Jenkins account has its own subordinate UID/GID range and uses rootless Podman to build images. Its image store is separate from the rootful runtime image store. The Jenkins host provides only platform tooling: Podman, Git, core utilities, and curl. The Jenkinsfile uses Groovy's built-in JSON support to stage manifests, so Python is not installed on the Jenkins agent. The privileged deployment controller is a separate Python standard-library script packaged by NixOS and run as root. Application-specific runtimes and dependencies belong in each application's Dockerfile build stages and runtime image.
 
 The Jenkins systemd service requires user namespaces, subordinate-ID mapping helpers, and delegated cgroup access for rootless image builds. This requires relaxing `PrivateUsers`, `RestrictNamespaces`, `NoNewPrivileges`, and `ProtectControlGroups` for the Jenkins service. Jenkins remains an unprivileged account and has no access to the rootful Podman socket. Its only privileged operation is the application deployment helper.
 
-This increases the impact of a compromised Jenkins pipeline. The helper currently grants the Jenkins service account deployment authority over every application in the namespace; it does not enforce per-job or per-repository app ownership. A pipeline can therefore replace, roll back, or undeploy another managed application and can request that application's already-provisioned `/data` or `secrets.env` mount. Treat Jenkins and every job allowed to invoke the helper as one trusted administrative boundary. Only configure repositories and reviewed production branches that you trust with that authority. Do not run arbitrary pull-request code with production deployment credentials.
+This increases the impact of a compromised Jenkins pipeline. The helper currently grants the Jenkins service account deployment authority over every application in the namespace; it does not enforce per-job or per-repository app ownership. A pipeline can therefore replace, roll back, or undeploy another managed application and can request that application's already-provisioned `/data` mount. Treat Jenkins and every job allowed to invoke the helper as one trusted administrative boundary. Only configure repositories and reviewed production branches that you trust with that authority. Do not run arbitrary pull-request code with production deployment credentials.
 
 ## DNS
 
@@ -235,14 +226,14 @@ Do not activate the configuration automatically from CI. Use the repository's pr
 
 ## Initial scope and limitations
 
-This is a general application deployment platform, not an unrestricted PaaS. The initial contract supports one Linux OCI image, one HTTP listener, one Caddy hostname, one optional `/data` volume, one optional environment file, and fixed systemd resource limits per application.
+This is a general application deployment platform, not an unrestricted PaaS. The initial contract supports one Linux OCI image, one HTTP listener, one Caddy hostname, one optional `/data` volume, a health-check path, and fixed systemd resource limits per application (`512M` memory and `100%` CPU quota).
 
 The following are not implemented:
 - multi-container Compose or Kubernetes workloads;
 - arbitrary TCP/UDP ingress or multiple container ports;
 - automatic database creation, migration orchestration, or database credentials;
 - automatic backup policy generation for persistent data;
-- automatic provisioning or rotation of `secrets.env`;
+- application runtime secret injection;
 - GPU/device passthrough;
 - scheduled image updates or registry polling;
 - dynamic port allocation;
@@ -255,7 +246,7 @@ These capabilities can be introduced as separate, tested platform features when 
 - Do not grant Jenkins unrestricted sudo, rootful Podman socket access, or direct write access to runtime configuration.
 - Do not deploy unreviewed pull-request content to production.
 - Serialize deployments in Jenkins and with the helper's per-application lock.
-- Use immutable image digests and full Git commit SHAs.
+- Use immutable image digests and SHA-256 deployment-manifest release IDs.
 - Keep app IDs lowercase and DNS-safe.
 - Reserve a unique host port between `20000` and `29999` for each application.
 - Keep private registry credentials outside Jenkins staging and deployment manifests.
