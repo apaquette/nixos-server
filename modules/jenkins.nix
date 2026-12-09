@@ -30,7 +30,8 @@ in
     uid = 398;
     group = "jenkins-agent";
     home = agentStateDirectory;
-    createHome = true;
+    # systemd StateDirectory provisions the home/workspace directory.
+    createHome = false;
     linger = true;
 
     # The agent's range is separate from the rootful containers account's
