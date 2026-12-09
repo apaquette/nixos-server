@@ -1,5 +1,9 @@
 { config, lib, pkgs, helpers, ... }:
 
+let
+  deploymentPipeline = builtins.readFile ../examples/Jenkinsfile.container-service;
+  deploymentLauncher = builtins.readFile ../scripts/deploy_container_service_launcher.py;
+in
 with helpers;
 
 [
@@ -96,6 +100,20 @@ with helpers;
     (builtins.hasAttr
       "example.apps.alexpaquette.dev"
       config.services.caddy.virtualHosts))
+
+  (assertEqual
+    "Jenkins deployment pipeline resolves sudo through the NixOS wrapper path"
+    true
+    (lib.hasInfix "SUDO = '/run/wrappers/bin/sudo'" deploymentPipeline
+      && !(lib.hasInfix "sudo -n" deploymentPipeline)))
+
+  (assertEqual
+    "Jenkins deployment launcher delegates execution to the system manager"
+    true
+    (lib.hasInfix '"--system"' deploymentLauncher
+      && lib.hasInfix '"--wait"' deploymentLauncher
+      && lib.hasInfix '"--pipe"' deploymentLauncher
+      && lib.hasInfix '"--collect"' deploymentLauncher))
 
   (assertEqual
     "Jenkins receives only the named container deployment helper"
