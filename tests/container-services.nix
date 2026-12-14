@@ -14,6 +14,19 @@ with helpers;
   (assertEqual "Podman runtime is enabled" true config.virtualisation.podman.enable)
 
   (assertEqual
+    "GHCR pull auth file is provisioned as a root-only SOPS secret"
+    {
+      key = "ghcr/auth_json";
+      path = "/run/secrets/ghcr-auth.json";
+      owner = "root";
+      group = "root";
+      mode = "0400";
+    }
+    (lib.getAttrs
+      [ "key" "path" "owner" "group" "mode" ]
+      config.sops.secrets."ghcr-auth-json"))
+
+  (assertEqual
     "Jenkins staging group exists without a separate user"
     true
     (builtins.hasAttr "jenkins-deploy" config.users.groups

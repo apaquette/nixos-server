@@ -19,6 +19,16 @@
     mode = "0400";
   };
 
+  # Rootful Podman uses this credential when the deployment controller pulls
+  # private images. It is separate from Jenkins' rootless push credential.
+  sops.secrets."ghcr-auth-json" = {
+    key = "ghcr/auth_json";
+    path = "/run/secrets/ghcr-auth.json";
+    owner = "root";
+    group = "root";
+    mode = "0400";
+  };
+
   sops.secrets."nextcloud-postgres-password" = {
     key = "nextcloud/postgres_password";
   };

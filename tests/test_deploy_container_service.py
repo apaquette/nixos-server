@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 from deploy_container_service import (
     DeploymentError,
+    PODMAN,
+    PODMAN_AUTH_FILE,
     caddy_service_config,
     current,
     deploy,
@@ -19,6 +21,7 @@ from deploy_container_service import (
     undeploy,
     service_unit_name,
     validate_manifest,
+    _pull_image,
     main,
 )
 
@@ -43,6 +46,25 @@ class ContainerServiceHelperTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
+
+    def test_pull_image_uses_sops_managed_auth_file(self) -> None:
+        image = f"ghcr.io/apaquette/demo@sha256:{'a' * 64}"
+        with patch("deploy_container_service.Path.is_file", return_value=True):
+            with patch("deploy_container_service._run_command") as run_command:
+                _pull_image(image)
+
+        run_command.assert_called_once_with(
+            [PODMAN, "pull", "--authfile", PODMAN_AUTH_FILE, image]
+        )
+
+    def test_pull_image_fails_clearly_when_auth_file_is_missing(self) -> None:
+        image = f"ghcr.io/apaquette/demo@sha256:{'a' * 64}"
+        with patch("deploy_container_service.Path.is_file", return_value=False):
+            with patch("deploy_container_service._run_command") as run_command:
+                with self.assertRaisesRegex(DeploymentError, "GHCR authentication file is missing"):
+                    _pull_image(image)
+
+        run_command.assert_not_called()
 
     def test_current_command_succeeds_without_an_active_release(self) -> None:
         with patch("deploy_container_service.os.geteuid", return_value=0), patch(
