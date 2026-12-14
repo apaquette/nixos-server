@@ -182,11 +182,25 @@ The Jenkins build agent and production deployment controller use separate regist
 
 The production authentication file is provisioned by `modules/sops.nix` at `/run/secrets/ghcr-auth.json`. It is owned by root with mode `0400`. The deployment helper passes it explicitly to every `podman pull`, including pulls performed during rollback. Jenkins does not receive or stage this credential.
 
+### Editing SOPS secrets on the homelab
+
+The interactive SOPS CLI uses the same host age identity as sops-nix. The NixOS configuration exports `SOPS_AGE_KEY_FILE` for login sessions and grants read-only access to `/var/lib/sops-nix/key.txt` through the dedicated `sops-editors` group. The key remains owned by root; the directory is `root:sops-editors` with mode `0750`, and the key is `root:sops-editors` with mode `0440`.
+
+Only the `apaquette` administrator account belongs to `sops-editors`. This intentionally allows that account to decrypt every secret in the host's SOPS file, so do not add service accounts or other users to this group.
+
+After deploying the configuration, start a new SSH login so the updated group membership and `SOPS_AGE_KEY_FILE` environment variable take effect. From the repository root, edit the encrypted secrets file directly:
+
+```sh
+sops secrets/homelab.yaml
+```
+
+No `sudo` or per-session environment-variable setup is required. The same command can be used whenever adding or rotating a host secret.
+
 ### Provision the GHCR pull credential
 
 Create a GitHub personal access token (classic) with the `read:packages` scope. The token must be authorized to read the packages owned by `apaquette`. Use `apaquette` as the registry username.
 
-On a trusted workstation with Podman installed, create a temporary authentication file. Podman prompts for the token without putting it in shell history:
+On a trusted workstation with Podman installed, create a temporary authentication file. Podman prompts for the token without putting it in shell history. If you create the file on a different machine, transfer it to the homelab over an authenticated, encrypted channel and remove the temporary copy from the workstation after provisioning:
 
 ```sh
 auth_file=$(mktemp)
