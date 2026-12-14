@@ -16,8 +16,8 @@ in
 
   environment.sessionVariables.SOPS_AGE_KEY_FILE = ageKeyFile;
 
-  # sops-nix needs the key only as root. After it has installed secrets,
-  # grant the designated editor group read-only access to the identity.
+  # sops-nix consumes the identity as root. After group setup, grant the
+  # designated editor group read-only access to the identity.
   system.activationScripts.sopsAgeKeyPermissions =
     lib.stringAfter [ "groups" ] ''
       chgrp sops-editors ${lib.escapeShellArg ageKeyDirectory}
