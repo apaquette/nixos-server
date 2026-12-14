@@ -38,6 +38,7 @@ HOST_PORT_MIN = 20000
 HOST_PORT_MAX = 29999
 SYSTEMCTL = "/run/current-system/sw/bin/systemctl"
 PODMAN = "/run/current-system/sw/bin/podman"
+PODMAN_AUTH_FILE = "/run/secrets/ghcr-auth.json"
 
 
 class DeploymentError(RuntimeError):
@@ -348,7 +349,12 @@ def _run_command(command: list[str]) -> None:
 
 
 def _pull_image(image: str) -> None:
-    _run_command([PODMAN, "pull", image])
+    if not Path(PODMAN_AUTH_FILE).is_file():
+        raise DeploymentError(
+            f"GHCR authentication file is missing: {PODMAN_AUTH_FILE}. "
+            "Provision ghcr/auth_json in the encrypted SOPS secrets file."
+        )
+    _run_command([PODMAN, "pull", "--authfile", PODMAN_AUTH_FILE, image])
 
 
 def _activate(
