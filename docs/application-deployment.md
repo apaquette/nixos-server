@@ -188,6 +188,18 @@ The interactive SOPS CLI uses the same host age identity as sops-nix. The NixOS 
 
 Only the `apaquette` administrator account belongs to `sops-editors`. This intentionally allows that account to decrypt every secret in the host's SOPS file, so do not add service accounts or other users to this group.
 
+Before this change has been deployed, use the existing root-owned host identity explicitly for the one-time bootstrap edit:
+
+```sh
+sudo --preserve-env=EDITOR,VISUAL,SOPS_EDITOR env \
+  SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt \
+  sops secrets/homelab.yaml
+
+sudo chown apaquette:apaquette secrets/homelab.yaml
+```
+
+This runs the editor as root and restores ownership of the encrypted file to the repository user afterwards. Alternatively, edit the file on a trusted workstation that already has one of the configured recipient identities.
+
 After deploying the configuration, start a new SSH login so the updated group membership and `SOPS_AGE_KEY_FILE` environment variable take effect. From the repository root, edit the encrypted secrets file directly:
 
 ```sh
