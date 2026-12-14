@@ -19,7 +19,7 @@ in
   # sops-nix needs the key only as root. After it has installed secrets,
   # grant the designated editor group read-only access to the identity.
   system.activationScripts.sopsAgeKeyPermissions =
-    lib.stringAfter [ "setupSecrets" ] ''
+    lib.stringAfter [ "groups" ] ''
       chgrp sops-editors ${lib.escapeShellArg ageKeyDirectory}
       chmod 0750 ${lib.escapeShellArg ageKeyDirectory}
       chgrp sops-editors ${lib.escapeShellArg ageKeyFile}
