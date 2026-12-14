@@ -17,7 +17,7 @@ let
     { name = "seerr"; result = import ./seerr.nix { inherit config pkgs helpers; }; }
     { name = "foundryvtt"; result = import ./foundryvtt.nix { inherit config lib helpers; }; }
     { name = "minecraft"; result = import ./minecraft.nix { inherit config pkgs helpers; }; }
-    { name = "sops"; result = import ./sops.nix { inherit config helpers; }; }
+    { name = "sops"; result = import ./sops.nix { inherit config lib helpers; }; }
     { name = "ddclient"; result = import ./ddclient.nix { inherit config helpers; }; }
     { name = "monitoring"; result = import ./monitoring.nix { inherit config helpers; }; }
     { name = "backups"; result = import ./backups.nix { inherit config lib pkgs helpers; }; }
