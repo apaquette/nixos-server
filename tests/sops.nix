@@ -30,7 +30,7 @@ with helpers;
 
   (assertEqual
     "SOPS age key permissions are applied after secret installation"
-    [ "setupSecrets" ]
+    [ "groups" ]
     config.system.activationScripts.sopsAgeKeyPermissions.deps)
 
   (assertEqual
