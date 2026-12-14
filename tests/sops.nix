@@ -29,7 +29,7 @@ with helpers;
     (builtins.elem "sops-editors" config.users.users.apaquette.extraGroups))
 
   (assertEqual
-    "SOPS age key permissions are applied after secret installation"
+    "SOPS age key permissions are applied after group setup"
     [ "groups" ]
     config.system.activationScripts.sopsAgeKeyPermissions.deps)
 
