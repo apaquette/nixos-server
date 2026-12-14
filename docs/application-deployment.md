@@ -175,9 +175,94 @@ Application secret injection is not supported in the initial deployment contract
 
 ## Registry access
 
-The Jenkins build agent authenticates to the registry using the Jenkins credential ID `ghcr-publish`. The example pipelines build and push to GitHub Container Registry and record the returned image digest.
+The Jenkins build agent and production deployment controller use separate registry credentials:
 
-The production helper pulls the image as root using the host's rootful Podman credential store. Public images can be pulled without additional host credentials. For a private registry, provision a read-only pull credential for the rootful Podman runtime separately; the Jenkins push credential is not automatically available to rootful Podman.
+- Jenkins uses the credential ID `ghcr-publish` with rootless Podman to push images.
+- The rootful deployment controller uses a SOPS-managed Podman authentication file to pull private images.
+
+The production authentication file is provisioned by `modules/sops.nix` at `/run/secrets/ghcr-auth.json`. It is owned by root with mode `0400`. The deployment helper passes it explicitly to every `podman pull`, including pulls performed during rollback. Jenkins does not receive or stage this credential.
+
+### Editing SOPS secrets on the homelab
+
+The interactive SOPS CLI uses the same host age identity as sops-nix. The NixOS configuration exports `SOPS_AGE_KEY_FILE` for login sessions and grants read-only access to `/var/lib/sops-nix/key.txt` through the dedicated `sops-editors` group. The key remains owned by root; the directory is `root:sops-editors` with mode `0750`, and the key is `root:sops-editors` with mode `0440`.
+
+Only the `apaquette` administrator account belongs to `sops-editors`. This intentionally allows that account to decrypt every secret in the host's SOPS file, so do not add service accounts or other users to this group.
+
+Before this change has been deployed, use the existing root-owned host identity explicitly for the one-time bootstrap edit:
+
+```sh
+sudo --preserve-env=EDITOR,VISUAL,SOPS_EDITOR env \
+  SOPS_AGE_KEY_FILE=/var/lib/sops-nix/key.txt \
+  sops secrets/homelab.yaml
+
+sudo chown apaquette:apaquette secrets/homelab.yaml
+```
+
+This runs the editor as root and restores ownership of the encrypted file to the repository user afterwards. Alternatively, edit the file on a trusted workstation that already has one of the configured recipient identities.
+
+After deploying the configuration, start a new SSH login so the updated group membership and `SOPS_AGE_KEY_FILE` environment variable take effect. From the repository root, edit the encrypted secrets file directly:
+
+```sh
+sops secrets/homelab.yaml
+```
+
+No `sudo` or per-session environment-variable setup is required. The same command can be used whenever adding or rotating a host secret.
+
+### Provision the GHCR pull credential
+
+Create a GitHub personal access token (classic) with the `read:packages` scope. The token must be authorized to read the packages owned by `apaquette`. Use `apaquette` as the registry username.
+
+On a trusted workstation with Podman installed, create a temporary authentication file. Podman prompts for the token without putting it in shell history. If you create the file on a different machine, transfer it to the homelab over an authenticated, encrypted channel and remove the temporary copy from the workstation after provisioning:
+
+```sh
+auth_file=$(mktemp)
+podman login ghcr.io --authfile "$auth_file" --username apaquette
+cat "$auth_file"
+```
+
+Keep the displayed JSON private. Edit the encrypted host secrets file:
+
+```sh
+sops secrets/homelab.yaml
+```
+
+Add the following key, replacing the example JSON with the complete contents of the temporary authentication file. Preserve the YAML block indentation:
+
+```yaml
+ghcr:
+  auth_json: |
+    {
+      "auths": {
+        "ghcr.io": {
+          "auth": "BASE64_USERNAME_COLON_TOKEN"
+        }
+      }
+    }
+```
+
+Do not add the temporary JSON file or the token in plaintext to Git. SOPS encrypts the complete JSON value as part of `secrets/homelab.yaml`. After saving the encrypted file, remove the temporary file:
+
+```sh
+rm -f "$auth_file"
+```
+
+The `ghcr/auth_json` SOPS key is read by `modules/sops.nix`; the decrypted file is available only to root at `/run/secrets/ghcr-auth.json`. Add this encrypted SOPS change to the normal infrastructure change/release process. Do not activate the new NixOS configuration until the key exists and can be decrypted.
+
+After activation, verify the file metadata without displaying its contents:
+
+```sh
+sudo stat -c '%U %G %a %n' /run/secrets/ghcr-auth.json
+```
+
+Expected output is `root root 400 /run/secrets/ghcr-auth.json`. Test access to a private image using a known digest:
+
+```sh
+sudo podman pull \\
+  --authfile /run/secrets/ghcr-auth.json \\
+  ghcr.io/apaquette/example-api@sha256:<64-character-image-digest>
+```
+
+Once this succeeds, Jenkins deployments and rollbacks use the same authentication file automatically. If the file is missing, the deployment helper stops before invoking Podman and reports that the SOPS key must be provisioned.
 
 ## Jenkins controller and build-agent isolation
 

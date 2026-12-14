@@ -1,9 +1,30 @@
-{ config, ... }:
+{ config, lib, ... }:
 
+let
+  ageKeyFile = config.server.secrets.ageKeyFile;
+  ageKeyDirectory = builtins.dirOf ageKeyFile;
+in
 {
   sops.defaultSopsFile = config.server.secrets.sopsFile;
 
-  sops.age.keyFile = config.server.secrets.ageKeyFile;
+  sops.age.keyFile = ageKeyFile;
+
+  # Make the same host identity available to the interactive SOPS CLI.
+  # Access is limited to the dedicated group and the homelab administrator.
+  users.groups.sops-editors = { };
+  users.users.apaquette.extraGroups = [ "sops-editors" ];
+
+  environment.sessionVariables.SOPS_AGE_KEY_FILE = ageKeyFile;
+
+  # sops-nix consumes the identity as root. After group setup, grant the
+  # designated editor group read-only access to the identity.
+  system.activationScripts.sopsAgeKeyPermissions =
+    lib.stringAfter [ "groups" ] ''
+      chgrp sops-editors ${lib.escapeShellArg ageKeyDirectory}
+      chmod 0750 ${lib.escapeShellArg ageKeyDirectory}
+      chgrp sops-editors ${lib.escapeShellArg ageKeyFile}
+      chmod 0440 ${lib.escapeShellArg ageKeyFile}
+    '';
 
   sops.secrets."namecheap-ddns-password" = {
     key = "namecheap/ddns_password";
@@ -14,6 +35,16 @@
 
   sops.secrets."jenkins-agent-secret" = {
     key = "jenkins/agent_secret";
+    owner = "root";
+    group = "root";
+    mode = "0400";
+  };
+
+  # Rootful Podman uses this credential when the deployment controller pulls
+  # private images. It is separate from Jenkins' rootless push credential.
+  sops.secrets."ghcr-auth-json" = {
+    key = "ghcr/auth_json";
+    path = "/run/secrets/ghcr-auth.json";
     owner = "root";
     group = "root";
     mode = "0400";

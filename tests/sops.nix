@@ -1,4 +1,4 @@
-{ config, helpers, ... }:
+{ config, lib, helpers, ... }:
 
 with helpers;
 
@@ -12,6 +12,36 @@ with helpers;
     "SOPS age key file"
     config.server.secrets.ageKeyFile
     config.sops.age.keyFile)
+
+  (assertEqual
+    "Interactive SOPS CLI uses the host age identity"
+    config.server.secrets.ageKeyFile
+    config.environment.sessionVariables.SOPS_AGE_KEY_FILE)
+
+  (assertEqual
+    "SOPS editor group exists"
+    true
+    (builtins.hasAttr "sops-editors" config.users.groups))
+
+  (assertEqual
+    "Homelab administrator belongs to the SOPS editor group"
+    true
+    (builtins.elem "sops-editors" config.users.users.apaquette.extraGroups))
+
+  (assertEqual
+    "SOPS age key permissions are applied after group setup"
+    [ "groups" ]
+    config.system.activationScripts.sopsAgeKeyPermissions.deps)
+
+  (assertEqual
+    "SOPS age key directory is traversable by the editor group"
+    true
+    (lib.hasInfix "chmod 0750" config.system.activationScripts.sopsAgeKeyPermissions.text))
+
+  (assertEqual
+    "SOPS age key is read-only for the editor group"
+    true
+    (lib.hasInfix "chmod 0440" config.system.activationScripts.sopsAgeKeyPermissions.text))
 
   (assertEqual
     "Host SOPS file is the configured decryption source"
