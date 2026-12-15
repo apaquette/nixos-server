@@ -135,8 +135,8 @@ in
     redisCaching)
 
   (helpers.assertEqual
-    "Nextcloud extra apps"
-    [ "calendar" "contacts" "notes" "pantry" "tasks" "tickbuddy" ]
+    "Nextcloud third-party apps are managed through the App Store"
+    [ ]
     (lib.sort builtins.lessThan extraApps))
 
   (helpers.assertEqual

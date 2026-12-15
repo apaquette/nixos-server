@@ -3,17 +3,6 @@ let
   storage = import ./lib/storage.nix { inherit config; };
   applicationDataRoot = storage.mountPointForRole "applicationData" "Nextcloud";
 
-  calendar661 =
-    unstable.nextcloud35Packages.apps.calendar.overrideAttrs (_: {
-      name = "nextcloud-app-calendar-6.6.1";
-      version = "6.6.1";
-
-      src = pkgs.fetchurl {
-        url =
-          "https://github.com/nextcloud-releases/calendar/releases/download/v6.6.1/calendar-v6.6.1.tar.gz";
-        hash = "sha256-/WYw3uxWg2h4TFae8Bx9ntisyhq2gzzxKiv/WYSj+ns=";
-      };
-    });
   nextcloud35 = unstable.nextcloud35.overrideAttrs (old: {
     version = "35.0.1";
 
@@ -23,22 +12,6 @@ let
       hash = "sha256-ftMF6IAZLYBLqDF5oZ3SIldnlgjWMWGmEc4/ipGNKqY=";
     };
   });
-  pantry0370 = pkgs.fetchNextcloudApp {
-    appName = "pantry";
-    appVersion = "0.37.0";
-
-    url = "https://github.com/chenasraf/nextcloud-pantry/releases/download/v0.37.0/pantry-v0.37.0.tar.gz";
-    hash = "sha256-PboKBw8IrEDKAiBwqQLE4IvD974d73nnZpZDt5s/b5Y=";
-
-    license = "agpl3Plus";
-  };
-  tickbuddy210 = pkgs.fetchNextcloudApp {
-    appName = "tickbuddy";
-    appVersion = "2.1.0";
-    url = "https://github.com/martinhammer/tickbuddy/releases/download/v2.1.0/tickbuddy-v2.1.0.tar.gz";
-    hash = "sha256-ZltacT+eJS36kTdvAlDU1yC2Gh9OieOjTqoG2DGMzcg=";
-    license = "agpl3Plus";
-  };
 in
 {
   services.nextcloud = {
@@ -84,15 +57,10 @@ in
 
     configureRedis = true;
 
-    extraApps = with unstable.nextcloud35Packages.apps; {
-      calendar = calendar661;
-      inherit contacts notes tasks;
-      pantry = pantry0370;
-      tickbuddy = tickbuddy210;
-    };
-
-    extraAppsEnable = true;
-
+    # Keep third-party app code in Nextcloud's persistent, writable App Store
+    # path. Do not add the same app IDs to extraApps: exposing an app through
+    # both nix-apps and store-apps can load duplicate PHP Composer autoloaders.
+    extraApps = { };
     appstoreEnable = true;
   };
 

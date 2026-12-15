@@ -132,6 +132,7 @@ Core infrastructure services remain managed as native NixOS services where pract
 └── docs/
     ├── architecture.md
     ├── backup-and-restore.md
+    ├── nextcloud-app-management.md
     ├── disaster-recovery.md
     └── roadmap.md
 ```
