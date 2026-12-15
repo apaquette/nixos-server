@@ -79,7 +79,7 @@ For every app currently declared in `services.nextcloud.extraApps`:
      exit 1
    }
 
-   sudo cp -a "$source" "$destination"
+   sudo cp -aL "$source" "$destination"
    sudo chown -R nextcloud:nextcloud "$destination"
    sudo chmod -R u+rwX "$destination"
    ```
