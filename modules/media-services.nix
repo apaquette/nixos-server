@@ -43,6 +43,9 @@ in
 
     profileDir = "/var/lib/qBittorrent";
     webuiPort = 8080;
+    extraArgs = [
+      "--confirm-legal-notice"
+    ];
   };
 
   systemd.services.qbittorrent =

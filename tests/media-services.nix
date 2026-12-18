@@ -94,5 +94,9 @@ with helpers;
   "qBittorrent WebUI port"
   8080
   config.services.qbittorrent.webuiPort)
+(assertEqual
+  "qBittorrent confirm legal notice"
+  ["--confirm-legal-notice"]
+  config.services.qbittorrent.extraArgs)
 
 ]
